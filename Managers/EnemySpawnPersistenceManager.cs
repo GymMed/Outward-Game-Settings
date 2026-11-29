@@ -1,8 +1,5 @@
-using OutwardGameSettings.BepInEx.Configs;
 using OutwardGameSettings.Serializable;
 using OutwardGameSettings.Utility.Enemies;
-using OutwardGameSettings.Utility.Enemies.AI;
-using OutwardGameSettings.Utility.Enemies.Skills;
 using OutwardGameSettings.Utility.Enemies.Waves;
 using OutwardGameSettings.Utility.Enums;
 using SideLoader;
@@ -24,9 +21,6 @@ namespace OutwardGameSettings.Managers
         private readonly HashSet<string> _dirtySceneNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _legacyMigrationDoneForCharacters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _captureCoroutinesRunning = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        private readonly HashSet<string> _restoreCoroutinesRunning = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        private readonly HashSet<string> _restorePending = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        private readonly HashSet<string> _combatFinalizeNeeded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         private string _loadedCharacterUid;
         private Coroutine _respawnCoroutine;
@@ -34,15 +28,6 @@ namespace OutwardGameSettings.Managers
         private bool _sceneHooksInitialized;
         private string _lastRespawnSceneName;
         private string _lastRespawnCharacterUid;
-
-        public EnemySpawnRecord GetRecord(string spawnedCharacterUid)
-        {
-            if (string.IsNullOrEmpty(spawnedCharacterUid))
-                return null;
-
-            _recordsByUid.TryGetValue(spawnedCharacterUid, out EnemySpawnRecord record);
-            return record;
-        }
 
         public void Init()
         {
@@ -101,13 +86,6 @@ namespace OutwardGameSettings.Managers
                 record.EquipmentPrice = Mathf.Max(0, equipmentPrice);
                 record.ScaleByPartyWealth = scaleByPartyWealth;
                 record.IsDead = IsCharacterDead(character);
-                try { record.AIType = enemy.AIType.ToString(); } catch { /* ignore */ }
-                try
-                {
-                    Vector3 s = character.transform.localScale;
-                    record.ScaleX = s.x; record.ScaleY = s.y; record.ScaleZ = s.z;
-                }
-                catch { /* ignore */ }
 
                 BindDeathHandler(character);
                 MarkSceneDirty(sceneName);
@@ -141,10 +119,6 @@ namespace OutwardGameSettings.Managers
                 LoadForCharacter(ownerUid);
                 _deathHandlers.Remove(spawnedCharacterUid);
                 _captureCoroutinesRunning.Remove(spawnedCharacterUid);
-                _restoreCoroutinesRunning.Remove(spawnedCharacterUid);
-                _restorePending.Remove(spawnedCharacterUid);
-                _combatFinalizeNeeded.Remove(spawnedCharacterUid);
-                EnemySpawnRestoreReadiness.ClearRestoreGrace(spawnedCharacterUid);
 
                 if (!_recordsByUid.TryGetValue(spawnedCharacterUid, out EnemySpawnRecord record))
                     return;
@@ -309,10 +283,6 @@ namespace OutwardGameSettings.Managers
                     _loadedSceneNames.Clear();
                     _dirtySceneNames.Clear();
                     _captureCoroutinesRunning.Clear();
-                    _restoreCoroutinesRunning.Clear();
-                    _restorePending.Clear();
-                    _combatFinalizeNeeded.Clear();
-                    EnemySpawnRestoreReadiness.ClearAllRestoreGrace();
                     _lastRespawnSceneName = null;
                     _lastRespawnCharacterUid = null;
                 }
@@ -438,10 +408,6 @@ namespace OutwardGameSettings.Managers
                 _recordsByUid.Remove(uid);
                 _deathHandlers.Remove(uid);
                 _captureCoroutinesRunning.Remove(uid);
-                _restoreCoroutinesRunning.Remove(uid);
-                _restorePending.Remove(uid);
-                _combatFinalizeNeeded.Remove(uid);
-                EnemySpawnRestoreReadiness.ClearRestoreGrace(uid);
             }
 
             foreach (EnemySpawnRecord diskRecord in data.Records)
@@ -544,7 +510,6 @@ namespace OutwardGameSettings.Managers
         {
             try
             {
-                RestoreDiagnostics.ResetSession($"scene={sceneName} owner={ownerUid}");
 #if DEBUG
                 OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@RespawnCurrentSceneRoutine begin scene='{sceneName}' owner='{ownerUid}'");
 #endif
@@ -567,16 +532,10 @@ namespace OutwardGameSettings.Managers
 #endif
 
                 bool changed = false;
-                int restoreAttemptsStarted = 0;
-                int restoreBatchSize = EnemySpawnThrottle.GetRestoreBatchSize();
-                List<string> restoreBatchUids = new List<string>(restoreBatchSize);
-                int batchIndex = 0;
-
-                for (int recordIndex = 0; recordIndex < sceneRecords.Count; recordIndex++)
+                foreach (EnemySpawnRecord record in sceneRecords)
                 {
-                    EnemySpawnRecord record = sceneRecords[recordIndex];
                     bool recordChanged = false;
-                    bool spawnedForRestore = false;
+                    bool shouldYield = false;
                     try
                     {
                         if (record == null || string.IsNullOrEmpty(record.SpawnedCharacterUID) || string.IsNullOrEmpty(record.WaveType))
@@ -596,27 +555,11 @@ namespace OutwardGameSettings.Managers
                                 _recordsByUid.Remove(record.SpawnedCharacterUID);
                                 recordChanged = true;
                             }
+#if DEBUG
                             else
                             {
-                                if (record.LearnedSkillItemIds != null && record.LearnedSkillItemIds.Count > 0
-                                    && existing.GetComponent<EnemySkillSetupMarker>() == null)
-                                {
-                                    // Pass all saved skills for SkillKnowledge preservation; batch splits AI-eligible attach.
-                                    List<int> rescanSkills = new List<int>(record.LearnedSkillItemIds);
-                                    EnemySkillDeferredAttacher.Schedule(
-                                        existing, rescanSkills, "restore-rescan-existing", true);
-                                }
-#if DEBUG
                                 OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@RespawnCurrentSceneRoutine existing alive uid='{record.SpawnedCharacterUID}' scene='{sceneName}' - skipping respawn");
-#endif
                             }
-                            goto NextRecord;
-                        }
-
-                        if (GetRemainingSpawnSlotsForScene(sceneName, restoreAttemptsStarted) <= 0)
-                        {
-#if DEBUG
-                            OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@RespawnCurrentSceneRoutine skipped restore due to scene limit uid='{record.SpawnedCharacterUID}' scene='{sceneName}' max={GetMaxEnemiesPerScene()} reserved={restoreAttemptsStarted}");
 #endif
                             goto NextRecord;
                         }
@@ -651,13 +594,9 @@ namespace OutwardGameSettings.Managers
                         }
 
                         BindDeathHandler(enemy.Character);
-                        _restorePending.Add(record.SpawnedCharacterUID);
-                        RestoreDiagnostics.Breadcrumb("restore-enqueue", record.SpawnedCharacterUID, $"scene={sceneName} batch={batchIndex} batchSize={restoreBatchSize}");
                         EnemyWaveManager.Instance.StartCoroutine(ApplyStateWhenReady(record, enemy.Character));
-                        restoreBatchUids.Add(record.SpawnedCharacterUID);
-                        restoreAttemptsStarted++;
                         recordChanged = true;
-                        spawnedForRestore = true;
+                        shouldYield = true;
                     }
                     catch (Exception ex)
                     {
@@ -671,48 +610,10 @@ namespace OutwardGameSettings.Managers
                     if (recordChanged)
                         changed = true;
 
-                    // Spawn enemies in bulk, then wait for batch completion and inter-batch delay.
-                    // This keeps per-spawn initialization intact while avoiding slow one-by-one restore serialization.
-                    if (restoreBatchUids.Count >= restoreBatchSize)
-                    {
-#if DEBUG
-                        OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@RespawnCurrentSceneRoutine waiting restore batch scene='{sceneName}' batch={batchIndex} count={restoreBatchUids.Count} batchSize={restoreBatchSize}");
-#endif
-                        IEnumerator batchWait = WaitForRestoreBatchCompletion(restoreBatchUids, sceneName);
-                        while (batchWait.MoveNext())
-                            yield return batchWait.Current;
-
-                        restoreBatchUids.Clear();
-                        batchIndex++;
-
-                        bool hasMoreRecords = recordIndex < sceneRecords.Count - 1;
-                        if (hasMoreRecords)
-                        {
-                            IEnumerator interBatchDelay = EnemySpawnThrottle.WaitForRestoreInterBatchDelay();
-                            while (interBatchDelay.MoveNext())
-                                yield return interBatchDelay.Current;
-                        }
-                    }
-                    else if (spawnedForRestore)
-                    {
-                        // Small frame yield between bulk spawns to avoid same-frame burst while preserving fast batch pacing.
-                        yield return null;
-                    }
+                    if (shouldYield)
+                        yield return new WaitForSeconds(0.2f);
                     else
-                    {
                         yield return null;
-                    }
-                }
-
-                if (restoreBatchUids.Count > 0)
-                {
-#if DEBUG
-                    OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@RespawnCurrentSceneRoutine waiting final restore batch scene='{sceneName}' batch={batchIndex} count={restoreBatchUids.Count} batchSize={restoreBatchSize}");
-#endif
-                    IEnumerator batchWait = WaitForRestoreBatchCompletion(restoreBatchUids, sceneName);
-                    while (batchWait.MoveNext())
-                        yield return batchWait.Current;
-                    restoreBatchUids.Clear();
                 }
 
                 if (changed)
@@ -729,330 +630,143 @@ namespace OutwardGameSettings.Managers
 
         private IEnumerator WaitForSceneReady()
         {
-            // Reuse Sideloader scene-readiness semantics: wait for level load done, all players done loading,
-            // gameplay resumed, and local character initialized. No custom hooks/events invented.
-            yield return new WaitForSecondsRealtime(0.1f);
+            yield return new WaitForSeconds(0.5f);
 
-            for (int i = 0; i < 600; i++)
+            for (int i = 0; i < 120; i++)
             {
                 bool localReady = false;
-                bool loadingDone = false;
-                bool allPlayersDoneLoading = false;
-                bool gameplayPaused = true;
+                bool loadingDone = true;
                 try
                 {
                     Character local = CharacterManager.Instance?.GetFirstLocalCharacter();
                     localReady = local != null && local.Initialized;
                     if (NetworkLevelLoader.Instance != null)
-                    {
                         loadingDone = NetworkLevelLoader.Instance.IsOverallLoadingDone;
-                        allPlayersDoneLoading = NetworkLevelLoader.Instance.AllPlayerDoneLoading;
-                        gameplayPaused = NetworkLevelLoader.Instance.IsGameplayPaused;
-                    }
                 }
                 catch
                 {
                     // ignore readiness probe errors
                 }
 
-                if (localReady && loadingDone && allPlayersDoneLoading && !gameplayPaused)
-                {
-                    RestoreDiagnostics.Breadcrumb("restore-scene-gate-ready", null, $"waited={i * 0.1f:F1}s");
+                if (localReady && loadingDone)
                     break;
-                }
 
-                yield return new WaitForSecondsRealtime(0.1f);
+                yield return new WaitForSeconds(0.25f);
             }
 
-            // Extra settle time for SideLoader/SEP spawn/fixup after gameplay resume.
-            yield return new WaitForSecondsRealtime(0.25f);
-        }
-
-        private IEnumerator WaitForRestoreBatchCompletion(List<string> batchUids, string sceneName)
-        {
-            if (batchUids == null || batchUids.Count == 0)
-                yield break;
-
-            float batchWaitStart = Time.realtimeSinceStartup;
-            const float batchTimeoutSeconds = 90f;
-
-            while (true)
-            {
-                bool anyPending = false;
-                for (int i = 0; i < batchUids.Count; i++)
-                {
-                    string uid = batchUids[i];
-                    if (string.IsNullOrEmpty(uid))
-                        continue;
-
-                    if (_restoreCoroutinesRunning.Contains(uid) || _restorePending.Contains(uid))
-                    {
-                        anyPending = true;
-                        break;
-                    }
-                }
-
-                if (!anyPending)
-                    yield break;
-
-                if (Time.realtimeSinceStartup - batchWaitStart > batchTimeoutSeconds)
-                {
-                    OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@WaitForRestoreBatchCompletion timeout scene='{sceneName}' batchCount={batchUids.Count}");
-                    for (int i = 0; i < batchUids.Count; i++)
-                    {
-                        string uid = batchUids[i];
-                        if (string.IsNullOrEmpty(uid))
-                            continue;
-
-                        if (_restoreCoroutinesRunning.Contains(uid) || _restorePending.Contains(uid))
-                        {
-                            OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@WaitForRestoreBatchCompletion clearing stuck restore uid='{uid}' scene='{sceneName}'");
-                            _restoreCoroutinesRunning.Remove(uid);
-                            _restorePending.Remove(uid);
-                        }
-                    }
-
-                    yield break;
-                }
-
-                yield return null;
-            }
+            // Extra settle time for SideLoader/SEP spawn/fixup.
+            yield return new WaitForSeconds(1.0f);
         }
 
         private IEnumerator ApplyStateWhenReady(EnemySpawnRecord record, Character character)
         {
             if (record == null || character == null)
-            {
-                _restorePending.Remove(record?.SpawnedCharacterUID);
                 yield break;
-            }
 
             string uid = record.SpawnedCharacterUID;
-            if (string.IsNullOrEmpty(uid))
-            {
-                _restorePending.Remove(uid);
-                yield break;
-            }
-
-            if (_restoreCoroutinesRunning.Contains(uid))
-            {
 #if DEBUG
-                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ApplyStateWhenReady skipped duplicate restore uid='{uid}' scene='{record.SceneName}'");
-#endif
-                _restorePending.Remove(uid);
-                yield break;
-            }
-
-            _restorePending.Remove(uid);
-            _restoreCoroutinesRunning.Add(uid);
-            const string restoreActivationOwner = "persistence-post-settle";
-            EnemySpawnRestoreReadiness.TryClaimRestoreActivationOwner(uid, restoreActivationOwner);
-            RestoreDiagnostics.Breadcrumb("restore-begin", uid, $"scene={record.SceneName}");
-#if DEBUG
-            OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ApplyStateWhenReady begin uid='{uid}' scene='{record.SceneName}' restoreAsSpawn=true");
+            OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ApplyStateWhenReady begin uid='{uid}' scene='{record.SceneName}'");
 #endif
 
             bool ready = false;
-            try
+            for (int i = 0; i < 120; i++)
             {
-                // Restore-as-spawn: the template was built from saved record and spawned through the normal
-                // SideLoader/template route (equipment during normal init, skills via normal OnSpawn/AddSkills).
-                // Do NOT reapply equipment/skills or suspend AI here - that late churn caused ground loot,
-                // spinning IK/models, and skill/AI crashes. Only apply runtime state that must be exact.
-                for (int i = 0; i < 120; i++)
-                {
-                    try
-                    {
-                        if (character == null || IsCharacterDead(character))
-                            yield break;
-
-                        ready = EnemySpawnStateService.IsCharacterReady(character, requireSkills: true);
-                        if (ready && NetworkLevelLoader.Instance != null)
-                            ready = NetworkLevelLoader.Instance.IsOverallLoadingDone;
-                    }
-                    catch (Exception ex)
-                    {
-                        OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ApplyStateWhenReady readiness failed uid='{uid}': {ex.Message}");
-#if DEBUG
-                        OutwardGameSettings.LogMessage(ex.ToString());
-#endif
-                        yield break;
-                    }
-
-                    if (ready)
-                        break;
-
-                    yield return new WaitForSecondsRealtime(0.1f);
-                }
-
-                if (!ready)
-                {
-                    RestoreDiagnostics.Breadcrumb("restore-ready-timeout", uid, $"scene={record.SceneName}");
-#if DEBUG
-                    OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ApplyStateWhenReady timeout uid='{uid}' scene='{record.SceneName}' - attempting best effort restore");
-#endif
-                }
-
-                // Small settle to let normal spawn/init settle before applying exact transform/vitals.
-                yield return new WaitForSecondsRealtime(0.1f);
-
-                if (character == null || IsCharacterDead(character))
-                    yield break;
-
-                RestoreDiagnostics.Breadcrumb("restore-apply-before", uid, $"scene={record.SceneName} mode=restore-as-spawn");
-#if DEBUG
-                var eqBefore = global::OutwardGameSettings.Utility.Enemies.Diagnostics.EnemySpawnStateEquivalenceDiagnostics.Capture(character, "restore-before-apply", record?.AIType, record);
-#endif
-                IEnumerator applyRoutine = null;
                 try
-                {
-                    applyRoutine = EnemySpawnStateService.ApplyRestoreRuntimeStateCoroutine(record, character);
-                }
-                catch (Exception ex)
-                {
-                    OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ApplyStateWhenReady apply init failed uid='{uid}': {ex.Message}");
-#if DEBUG
-                    OutwardGameSettings.LogMessage(ex.ToString());
-#endif
-                    yield break;
-                }
-
-                while (applyRoutine != null)
-                {
-                    bool moved;
-                    object current;
-                    try
-                    {
-                        moved = applyRoutine.MoveNext();
-                        current = moved ? applyRoutine.Current : null;
-                    }
-                    catch (Exception ex)
-                    {
-                        OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ApplyStateWhenReady apply step failed uid='{uid}': {ex.Message}");
-#if DEBUG
-                        OutwardGameSettings.LogMessage(ex.ToString());
-#endif
-                        yield break;
-                    }
-
-                    if (!moved)
-                        break;
-
-                    yield return current;
-                }
-
-                RestoreDiagnostics.Breadcrumb("restore-apply-after", uid, $"scene={record.SceneName} mode=restore-as-spawn");
-#if DEBUG
-                var eqAfter = global::OutwardGameSettings.Utility.Enemies.Diagnostics.EnemySpawnStateEquivalenceDiagnostics.Capture(character, "restore-after-apply", record?.AIType, record);
-                global::OutwardGameSettings.Utility.Enemies.Diagnostics.EnemySpawnStateEquivalenceDiagnostics.LogDiff(eqBefore, eqAfter, "restore-runtime-apply");
-#endif
-
-                float settleSeconds = GetRestoreSettleSeconds();
-                bool animFixEnabled = IsRestoreAnimationFixEnabled();
-                RestoreDiagnostics.Breadcrumb("restore-settle-begin", uid, $"scene={record.SceneName} seconds={settleSeconds:F2} animFix={animFixEnabled}");
-
-                float elapsed = 0f;
-                while (elapsed < settleSeconds)
                 {
                     if (character == null || IsCharacterDead(character))
-                        break;
+                        yield break;
 
-                    float step = Mathf.Min(0.2f, settleSeconds - elapsed);
-                    yield return new WaitForSecondsRealtime(step);
-                    elapsed += step;
-                    RestoreDiagnostics.Breadcrumb("restore-settle-tick", uid, $"scene={record.SceneName} elapsed={elapsed:F2}/{settleSeconds:F2}");
-                }
-
-                RestoreDiagnostics.Breadcrumb("restore-settle-end", uid, $"scene={record.SceneName} elapsed={elapsed:F2}/{settleSeconds:F2}");
-
-                if (animFixEnabled && character != null && !IsCharacterDead(character))
-                {
-                    RestoreDiagnostics.Breadcrumb("restore-animfix-before", uid, $"scene={record.SceneName}");
-                    EnemySpawnAnimationFixService.Apply(character, uid, record.SceneName);
-                    RestoreDiagnostics.Breadcrumb("restore-animfix-after", uid, $"scene={record.SceneName}");
-                }
-                else
-                {
-                    RestoreDiagnostics.Breadcrumb("restore-animfix-skip", uid, $"scene={record.SceneName} enabled={animFixEnabled} dead={character == null || IsCharacterDead(character)}");
-                }
-
-                // OCD-style safety: disable AI root for proven 0.5s window, repair equipment/CurrentWeapon sync,
-                // stamp conditions with buffer, then re-enable before releasing restore grace.
-                if (character != null && !IsCharacterDead(character))
-                {
-                    yield return EnemyAIStabilizationService.RunWithAIRootDisabled(
-                        character,
-                        "restore-post-settle",
-                        () => EnemySpawnStateService.EnsureRestoredEquipmentReadyCoroutine(record, character),
-                        EnemyAIStabilizationService.MinDisableWindowSeconds,
-                        reenableOnEnd: true,
-                        owner: restoreActivationOwner,
-                        stampDelaySeconds: EnemyAIStabilizationService.DefaultStampDelaySeconds);
-                }
-
-                if (character != null && !IsCharacterDead(character))
-                {
-                    EnemySpawnStateService.ApplyScale(record, character, "restore-post-settle");
-                }
-
-#if DEBUG
-                global::OutwardGameSettings.Utility.Enemies.Diagnostics.EnemySpawnStateEquivalenceDiagnostics.LogSnapshot(
-                    character, "restore-post-settle", record?.AIType, record);
-#endif
-
-                EnemySpawnRestoreReadiness.MarkRestoreCompleted(uid);
-
-                // Rescan safety net: if deferred skill setup never completed, schedule it on stable runner.
-                try
-                {
-                    if (character != null && !IsCharacterDead(character)
-                        && record?.LearnedSkillItemIds != null && record.LearnedSkillItemIds.Count > 0
-                        && character.GetComponent<EnemySkillSetupMarker>() == null)
-                    {
-                        // Pass all saved skills for SkillKnowledge preservation; batch splits AI-eligible attach.
-                        List<int> rescanSkills = new List<int>(record.LearnedSkillItemIds);
-                        RestoreDiagnostics.Breadcrumb("restore-skill-rescan", uid, $"scene={record.SceneName} count={rescanSkills.Count}");
-                        EnemySkillDeferredAttacher.Schedule(
-                            character, rescanSkills, "restore-rescan-post-apply", true);
-                    }
+                    ready = EnemySpawnStateService.IsCharacterReady(character, requireSkills: true);
+                    if (ready && NetworkLevelLoader.Instance != null)
+                        ready = NetworkLevelLoader.Instance.IsOverallLoadingDone;
                 }
                 catch (Exception ex)
                 {
-                    OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ApplyStateWhenReady rescan failed uid='{uid}': {ex.Message}");
+                    OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ApplyStateWhenReady readiness failed uid='{uid}': {ex.Message}");
 #if DEBUG
                     OutwardGameSettings.LogMessage(ex.ToString());
 #endif
+                    yield break;
                 }
 
-                yield return new WaitForSeconds(0.1f);
+                if (ready)
+                    break;
 
+                yield return new WaitForSeconds(0.25f);
+            }
+
+            if (!ready)
+            {
+#if DEBUG
+                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ApplyStateWhenReady timeout uid='{uid}' scene='{record.SceneName}' - attempting best effort restore");
+#endif
+            }
+
+            // Let SideLoader/SEP settle after init before we touch transform/equipment.
+            yield return new WaitForSeconds(0.5f);
+
+            if (character == null || IsCharacterDead(character))
+                yield break;
+
+            IEnumerator applyRoutine = null;
+            try
+            {
+                applyRoutine = EnemySpawnStateService.ApplyCoroutine(record, character);
+            }
+            catch (Exception ex)
+            {
+                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ApplyStateWhenReady apply init failed uid='{uid}': {ex.Message}");
+#if DEBUG
+                OutwardGameSettings.LogMessage(ex.ToString());
+#endif
+                yield break;
+            }
+
+            while (applyRoutine != null)
+            {
+                bool moved;
+                object current;
                 try
                 {
-                    if (character != null && !IsCharacterDead(character))
-                    {
-                        EnemySpawnStateService.Capture(record, character);
-                        MarkSceneDirty(record.SceneName);
-                        RestoreDiagnostics.Breadcrumb("restore-complete", uid, $"scene={record.SceneName}");
-#if DEBUG
-                        OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ApplyStateWhenReady end uid='{uid}' scene='{record.SceneName}'");
-#endif
-                    }
+                    moved = applyRoutine.MoveNext();
+                    current = moved ? applyRoutine.Current : null;
                 }
                 catch (Exception ex)
                 {
-                    OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ApplyStateWhenReady post-capture failed uid='{uid}': {ex.Message}");
+                    OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ApplyStateWhenReady apply step failed uid='{uid}': {ex.Message}");
 #if DEBUG
                     OutwardGameSettings.LogMessage(ex.ToString());
+#endif
+                    yield break;
+                }
+
+                if (!moved)
+                    break;
+
+                yield return current;
+            }
+
+            yield return new WaitForSeconds(0.5f);
+
+            try
+            {
+                if (character != null && !IsCharacterDead(character))
+                {
+                    EnemySpawnStateService.Capture(record, character);
+                    MarkSceneDirty(record.SceneName);
+                    if (TryResolveOwnerUid(out string ownerUid))
+                        SaveSceneForCharacter(ownerUid, record.SceneName);
+#if DEBUG
+                    OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ApplyStateWhenReady end uid='{uid}' scene='{record.SceneName}'");
 #endif
                 }
             }
-            finally
+            catch (Exception ex)
             {
-                _combatFinalizeNeeded.Remove(uid);
-                _restorePending.Remove(uid);
-                EnemySpawnRestoreReadiness.ReleaseRestoreActivationOwner(uid, "persistence-post-settle");
-                RestoreDiagnostics.Breadcrumb("restore-end", uid, $"scene={record?.SceneName}");
-                _restoreCoroutinesRunning.Remove(uid);
+                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ApplyStateWhenReady post-capture failed uid='{uid}': {ex.Message}");
+#if DEBUG
+                OutwardGameSettings.LogMessage(ex.ToString());
+#endif
             }
         }
 
@@ -1128,6 +842,11 @@ namespace OutwardGameSettings.Managers
 
                     EnemySpawnStateService.Capture(record, character);
                     MarkSceneDirty(record.SceneName);
+                    if (!string.IsNullOrEmpty(ownerUid))
+                        SaveSceneForCharacter(ownerUid, record.SceneName);
+                    else
+                        SaveCurrentCharacter();
+
 #if DEBUG
                     OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@CaptureStateWhenReady captured uid='{uid}' scene='{record.SceneName}' ready={ready}");
 #endif
@@ -1195,8 +914,6 @@ namespace OutwardGameSettings.Managers
                         _recordsByUid.Remove(record.SpawnedCharacterUID);
                         _deathHandlers.Remove(record.SpawnedCharacterUID);
                         _captureCoroutinesRunning.Remove(record.SpawnedCharacterUID);
-                        _restoreCoroutinesRunning.Remove(record.SpawnedCharacterUID);
-                        _restorePending.Remove(record.SpawnedCharacterUID);
                         MarkSceneDirty(record.SceneName);
                         continue;
                     }
@@ -1260,10 +977,6 @@ namespace OutwardGameSettings.Managers
                     _recordsByUid.Remove(record.SpawnedCharacterUID);
                     _deathHandlers.Remove(record.SpawnedCharacterUID);
                     _captureCoroutinesRunning.Remove(record.SpawnedCharacterUID);
-                    _restoreCoroutinesRunning.Remove(record.SpawnedCharacterUID);
-                    _restorePending.Remove(record.SpawnedCharacterUID);
-                    _combatFinalizeNeeded.Remove(record.SpawnedCharacterUID);
-                    EnemySpawnRestoreReadiness.ClearRestoreGrace(record.SpawnedCharacterUID);
                 }
                 MarkSceneDirty(record.SceneName);
             }
@@ -1326,9 +1039,6 @@ namespace OutwardGameSettings.Managers
                     _recordsByUid.Remove(uid);
                     _deathHandlers.Remove(uid);
                     _captureCoroutinesRunning.Remove(uid);
-                    _restoreCoroutinesRunning.Remove(uid);
-                    _restorePending.Remove(uid);
-                    _combatFinalizeNeeded.Remove(uid);
                 }
 
                 _loadedSceneNames.Remove(sceneName);
@@ -1376,199 +1086,6 @@ namespace OutwardGameSettings.Managers
 
             _dirtySceneNames.Add(sceneName);
             _loadedSceneNames.Add(sceneName);
-        }
-
-        public int GetAliveManagedSpawnCountForScene(string sceneName)
-        {
-            try
-            {
-                if (string.IsNullOrEmpty(sceneName))
-                    return 0;
-
-                int count = 0;
-                foreach (EnemySpawnRecord record in _recordsByUid.Values)
-                {
-                    if (record == null || record.IsDead)
-                        continue;
-
-                    if (!string.Equals(record.SceneName, sceneName, StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    if (string.IsNullOrEmpty(record.SpawnedCharacterUID))
-                        continue;
-
-                    Character existing = CharacterManager.Instance?.GetCharacter(record.SpawnedCharacterUID);
-                    if (existing == null || IsCharacterDead(existing))
-                        continue;
-
-                    count++;
-                }
-
-                return count;
-            }
-            catch (Exception ex)
-            {
-                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@GetAliveManagedSpawnCountForScene failed scene='{sceneName}': {ex.Message}");
-#if DEBUG
-                OutwardGameSettings.LogMessage(ex.ToString());
-#endif
-                return 0;
-            }
-        }
-
-        public int GetMaxEnemiesPerScene()
-        {
-            try
-            {
-                int configured = EnemiesConfigs.MaxEnemiesPerScene?.Value ?? 100;
-                return Mathf.Clamp(configured, 1, 1000);
-            }
-            catch
-            {
-                return 100;
-            }
-        }
-
-        private static float GetRestoreSettleSeconds()
-        {
-            try
-            {
-                float configured = EnemiesConfigs.RestoreSettleSeconds?.Value ?? 3f;
-                return Mathf.Clamp(configured, 0f, 10f);
-            }
-            catch
-            {
-                return 3f;
-            }
-        }
-
-        private static bool IsRestoreAnimationFixEnabled()
-        {
-            try
-            {
-                return EnemiesConfigs.RestoreAnimationFixEnabled?.Value ?? true;
-            }
-            catch
-            {
-                return true;
-            }
-        }
-
-        private static bool TrySuspendCharacterAI(Character character, string uid, string sceneName, out bool previousEnabled)
-        {
-            previousEnabled = false;
-            try
-            {
-                CharacterAI ai = character?.GetComponentInChildren<CharacterAI>();
-                if (ai == null)
-                {
-                    RestoreDiagnostics.Breadcrumb("restore-ai-suspend-skip", uid, $"scene={sceneName} reason=no-ai");
-                    return false;
-                }
-
-                previousEnabled = ai.enabled;
-                if (ai.enabled)
-                {
-                    ai.enabled = false;
-                    RestoreDiagnostics.Breadcrumb("restore-ai-suspend", uid, $"scene={sceneName} prev={previousEnabled}");
-                }
-                else
-                {
-                    RestoreDiagnostics.Breadcrumb("restore-ai-suspend-skip", uid, $"scene={sceneName} reason=already-disabled");
-                }
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                RestoreDiagnostics.Breadcrumb("restore-ai-suspend-error", uid, $"scene={sceneName} err={ex.GetType().Name}");
-                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@TrySuspendCharacterAI failed uid='{uid}' scene='{sceneName}': {ex.Message}");
-#if DEBUG
-                OutwardGameSettings.LogMessage(ex.ToString());
-#endif
-                return false;
-            }
-        }
-
-        private static void RestoreCharacterAI(Character character, string uid, string sceneName, bool hadAi, bool previousEnabled)
-        {
-            if (!hadAi)
-                return;
-
-            try
-            {
-                CharacterAI ai = character?.GetComponentInChildren<CharacterAI>();
-                if (ai == null)
-                {
-                    RestoreDiagnostics.Breadcrumb("restore-ai-restore-skip", uid, $"scene={sceneName} reason=no-ai");
-                    return;
-                }
-
-                if (ai.enabled != previousEnabled)
-                {
-                    ai.enabled = previousEnabled;
-                    RestoreDiagnostics.Breadcrumb("restore-ai-restore", uid, $"scene={sceneName} enabled={previousEnabled}");
-                }
-                else
-                {
-                    RestoreDiagnostics.Breadcrumb("restore-ai-restore-skip", uid, $"scene={sceneName} reason=unchanged enabled={previousEnabled}");
-                }
-            }
-            catch (Exception ex)
-            {
-                RestoreDiagnostics.Breadcrumb("restore-ai-restore-error", uid, $"scene={sceneName} err={ex.GetType().Name}");
-                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@RestoreCharacterAI failed uid='{uid}' scene='{sceneName}': {ex.Message}");
-#if DEBUG
-                OutwardGameSettings.LogMessage(ex.ToString());
-#endif
-            }
-        }
-
-        public bool IsRestoreInProgress(string spawnedCharacterUid)
-        {
-            return !string.IsNullOrEmpty(spawnedCharacterUid)
-                && (_restoreCoroutinesRunning.Contains(spawnedCharacterUid) || _restorePending.Contains(spawnedCharacterUid));
-        }
-
-        public void MarkCombatFinalizeNeeded(string spawnedCharacterUid)
-        {
-            if (string.IsNullOrEmpty(spawnedCharacterUid))
-                return;
-
-            _combatFinalizeNeeded.Add(spawnedCharacterUid);
-            RestoreDiagnostics.Breadcrumb("combat-ai-finalize-marked", spawnedCharacterUid, "source=external");
-        }
-
-        public bool ConsumeCombatFinalizeNeeded(string spawnedCharacterUid)
-        {
-            if (string.IsNullOrEmpty(spawnedCharacterUid))
-                return false;
-
-            return _combatFinalizeNeeded.Remove(spawnedCharacterUid);
-        }
-
-        public int GetRemainingSpawnSlotsForScene(string sceneName, int reserved = 0)
-        {
-            int max = GetMaxEnemiesPerScene();
-            int alive = GetAliveManagedSpawnCountForScene(sceneName);
-            int remaining = max - alive - Mathf.Max(0, reserved);
-            return Mathf.Max(0, remaining);
-        }
-
-        public bool CanSpawnNewManagedEnemy(string sceneName, int incoming = 1)
-        {
-            if (incoming <= 0)
-                return true;
-
-            int remaining = GetRemainingSpawnSlotsForScene(sceneName);
-            bool canSpawn = remaining >= incoming;
-#if DEBUG
-            if (!canSpawn)
-            {
-                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@CanSpawnNewManagedEnemy blocked scene='{sceneName}' incoming={incoming} remaining={remaining} max={GetMaxEnemiesPerScene()}");
-            }
-#endif
-            return canSpawn;
         }
 
         private static bool TryResolveWave(string waveTypeName, out EnemiesWave wave)
@@ -1640,11 +1157,7 @@ namespace OutwardGameSettings.Managers
                 MaxHealth = source.MaxHealth,
                 BurntHealth = source.BurntHealth,
                 EquippedItems = source.EquippedItems?.Select(CloneEquipment).Where(e => e != null).ToList() ?? new List<EnemySpawnEquipmentEntry>(),
-                LearnedSkillItemIds = source.LearnedSkillItemIds?.ToList() ?? new List<int>(),
-                AIType = source.AIType,
-                ScaleX = source.ScaleX == 0f && source.ScaleY == 0f && source.ScaleZ == 0f ? 1f : source.ScaleX,
-                ScaleY = source.ScaleX == 0f && source.ScaleY == 0f && source.ScaleZ == 0f ? 1f : source.ScaleY,
-                ScaleZ = source.ScaleX == 0f && source.ScaleY == 0f && source.ScaleZ == 0f ? 1f : source.ScaleZ
+                LearnedSkillItemIds = source.LearnedSkillItemIds?.ToList() ?? new List<int>()
             };
         }
 

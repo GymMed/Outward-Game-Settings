@@ -19,11 +19,6 @@ namespace OutwardGameSettings.Utility.Enemies.AI
 
         public static void StampAll(Character character, string context = null)
         {
-            StampAll(character, context, 0f);
-        }
-
-        public static void StampAll(Character character, string context, float extraDelaySeconds)
-        {
             try
             {
                 if (character == null)
@@ -37,7 +32,7 @@ namespace OutwardGameSettings.Utility.Enemies.AI
                 if (conditions == null || conditions.Length == 0)
                     return;
 
-                float now = Time.time + Mathf.Max(0f, extraDelaySeconds);
+                float now = Time.time;
                 int stamped = 0;
                 for (int i = 0; i < conditions.Length; i++)
                 {
@@ -47,7 +42,7 @@ namespace OutwardGameSettings.Utility.Enemies.AI
 
                 if (stamped > 0)
                 {
-                    RestoreDiagnostics.Breadcrumb("ai-conditions-stamped", character.UID, $"count={stamped} delay={extraDelaySeconds:F2} context={context ?? ""}");
+                    RestoreDiagnostics.Breadcrumb("ai-conditions-stamped", character.UID, $"count={stamped} context={context ?? ""}");
                 }
             }
             catch (Exception ex)

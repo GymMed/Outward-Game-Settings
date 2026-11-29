@@ -23,16 +23,24 @@ namespace OutwardGameSettings.Utility.Enemies.AI.Conditions
                     totalAmount += currentItem.RemainingAmount;
                 }
 
-                bool needsItem = ownsItems == null || ownsItems.Count == 0 || totalAmount < NeededItemAmount;
-                bool conditionValid = this.Reverse ? !needsItem : needsItem;
-
-                if (conditionValid)
+                if (ownsItems == null || ownsItems.Count > 0 || totalAmount < NeededItemAmount)
                 {
-                    this.ConditionValidEvent();
+                    if (!this.Reverse)
+                    {
+                        this.ConditionValidEvent();
+                        return;
+                    }
+                    this.ConditionInvalidEvent();
+                    return;
                 }
                 else
                 {
-                    this.ConditionInvalidEvent();
+                    if (!this.Reverse)
+                    {
+                        this.ConditionInvalidEvent();
+                        return;
+                    }
+                    this.ConditionValidEvent();
                 }
             }
         }

@@ -1,4 +1,4 @@
-﻿using OutwardGameSettings.Managers;
+using OutwardGameSettings.Managers;
 using OutwardGameSettings.Utility.Enemies.AI;
 using OutwardGameSettings.Utility.Enemies.Data;
 using OutwardGameSettings.Utility.Enums;

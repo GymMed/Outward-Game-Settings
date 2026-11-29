@@ -1,4 +1,4 @@
-﻿using OutwardGameSettings.Managers;
+using OutwardGameSettings.Managers;
 using OutwardGameSettings.Utility.Enemies.Visuals;
 using OutwardGameSettings.Utility.Enums;
 using SideLoader;

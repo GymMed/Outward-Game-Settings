@@ -1,4 +1,4 @@
-﻿using OutwardGameSettings.Serializable;
+using OutwardGameSettings.Serializable;
 using OutwardGameSettings.Utility.Enums;
 using OutwardGameSettings.Utility.Timer.Controllers;
 using System;

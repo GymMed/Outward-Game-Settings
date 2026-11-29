@@ -1,5 +1,4 @@
 ﻿using OutwardGameSettings.Managers;
-using OutwardGameSettings.Serializable;
 using ParadoxNotion.Internal;
 using SideLoader;
 using System;
@@ -80,11 +79,6 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
                     Faction = Character.Factions.Mercs,
                 }
             };
-        }
-
-        protected override EnemyTemplate CreateTemplateForRestore(EnemySpawnRecord record, Vector3 position)
-        {
-            return GetSkeletonTemplate(record?.SpawnName ?? EnemyNamePrefix, position, record?.SpawnedCharacterUID);
         }
 
         public List<GlobalAudioManager.Sounds> GetAmbushSoundsList()

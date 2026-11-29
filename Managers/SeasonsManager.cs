@@ -1,4 +1,4 @@
-﻿using HarmonyLib;
+using HarmonyLib;
 using OutwardGameSettings.Serializable;
 using OutwardGameSettings.Utility.Enums;
 using OutwardGameSettings.Utility.Helpers;

@@ -1,4 +1,4 @@
-﻿using OutwardGameSettings.BepInEx.Configs;
+using OutwardGameSettings.BepInEx.Configs;
 using OutwardGameSettings.Events;
 using OutwardGameSettings.Managers;
 using OutwardGameSettings.Serializable;
@@ -72,16 +72,8 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
                 yield break;
 
             int totalEnemies = UnityEngine.Random.Range(MinEnemies, MaxEnemies);
-            int allowedEnemies = CapSpawnCountToSceneLimit(totalEnemies);
-            if (allowedEnemies <= 0)
-            {
-#if DEBUG
-                OutwardGameSettings.LogMessage($"EnemiesWave@StartWave skipped: scene spawn limit reached for wave='{WaveType}' scene='{SceneManagerHelper.ActiveSceneName}'.");
-#endif
-                yield break;
-            }
 
-            yield return EnemyWaveManager.Instance.StartCoroutine(PrepareSpawnPositions(allowedEnemies));
+            yield return EnemyWaveManager.Instance.StartCoroutine(PrepareSpawnPositions(totalEnemies));
 
             bool scaleByPartyWealth = EnemiesConfigs.ScaleScenarioEnemiesPower.Value;
             int partyWealth = scaleByPartyWealth ? CharacterHelpers.GetLobbiesSilverWorth() : 0;
@@ -133,14 +125,6 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
         {
             foreach (var position in cachedPositions)
             {
-                if (!CanSpawnAnotherEnemy())
-                {
-#if DEBUG
-                    OutwardGameSettings.LogMessage($"EnemiesWave@SpawnEnemies stopped: spawn limit reached wave='{WaveType}' scene='{SceneManagerHelper.ActiveSceneName}'.");
-#endif
-                    yield break;
-                }
-
                 EnemyTemplate enemy = AddEnemy(enemyName, position);
                 RegisterSpawn(enemy, position, 0, false);
                 yield return new WaitForSeconds(0.1f); // delay between spawns
@@ -153,14 +137,6 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
 
             foreach (var position in cachedPositions.ToList())
             {
-                if (!CanSpawnAnotherEnemy())
-                {
-#if DEBUG
-                    OutwardGameSettings.LogMessage($"EnemiesWave@SpawnEnemies(scaled) stopped: spawn limit reached wave='{WaveType}' scene='{SceneManagerHelper.ActiveSceneName}'.");
-#endif
-                    yield break;
-                }
-
                 EnemyTemplate enemy;
                 int usedBudget = 0;
 
@@ -180,63 +156,8 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
             }
         }
 
-        protected int CapSpawnCountToSceneLimit(int requestedCount)
-        {
-            try
-            {
-                if (requestedCount <= 0)
-                    return 0;
-
-                string sceneName = SceneManagerHelper.ActiveSceneName;
-                int remaining = EnemyWaveManager.Instance?.SpawnPersistence?.GetRemainingSpawnSlotsForScene(sceneName) ?? requestedCount;
-                int allowed = Mathf.Clamp(Mathf.Min(requestedCount, remaining), 0, requestedCount);
-
-#if DEBUG
-                if (allowed < requestedCount)
-                {
-                    OutwardGameSettings.LogMessage($"EnemiesWave@CapSpawnCountToSceneLimit wave='{WaveType}' scene='{sceneName}' requested={requestedCount} allowed={allowed} max={EnemyWaveManager.Instance?.SpawnPersistence?.GetMaxEnemiesPerScene()}");
-                }
-#endif
-                return allowed;
-            }
-            catch (Exception ex)
-            {
-                OutwardGameSettings.LogMessage($"EnemiesWave@CapSpawnCountToSceneLimit failed wave='{WaveType}': {ex.Message}");
-#if DEBUG
-                OutwardGameSettings.LogMessage(ex.ToString());
-#endif
-                return Mathf.Max(0, requestedCount);
-            }
-        }
-
-        protected bool CanSpawnAnotherEnemy()
-        {
-            try
-            {
-                string sceneName = SceneManagerHelper.ActiveSceneName;
-                return EnemyWaveManager.Instance?.SpawnPersistence?.CanSpawnNewManagedEnemy(sceneName, 1) ?? true;
-            }
-            catch (Exception ex)
-            {
-#if DEBUG
-                OutwardGameSettings.LogMessage($"EnemiesWave@CanSpawnAnotherEnemy failed wave='{WaveType}': {ex.Message}");
-#else
-                _ = ex;
-#endif
-                return true;
-            }
-        }
-
         public EnemyTemplate AddEnemyAroundMaster(string name)
         {
-            if (!CanSpawnAnotherEnemy())
-            {
-#if DEBUG
-                OutwardGameSettings.LogMessage($"EnemiesWave@AddEnemyAroundMaster skipped: spawn limit reached wave='{WaveType}' scene='{SceneManagerHelper.ActiveSceneName}'.");
-#endif
-                return new EnemyTemplate();
-            }
-
             Character masterCharacter = CharacterManager.Instance.GetFirstLocalCharacter();
 
             if (masterCharacter == null)
@@ -269,45 +190,13 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
                 return null;
 
             Vector3 position = new Vector3(record.PosX, record.PosY, record.PosZ);
-            EnemyTemplate template = CreateTemplateForRestore(record, position);
-            if (template == null)
+            if (record.ScaleByPartyWealth)
             {
-                OutwardGameSettings.LogMessage($"EnemiesWave@RespawnFromRecord failed to create restore template wave='{WaveType}' uid='{record.SpawnedCharacterUID}'");
-                return null;
+                EnemyTemplate enemy = AddEnemy(record.SpawnName, position, out _, record.EquipmentPrice, record.SpawnedCharacterUID);
+                return enemy;
             }
 
-            try
-            {
-                template.SpawnRestored(record);
-                return template;
-            }
-            catch (Exception ex)
-            {
-                OutwardGameSettings.LogMessage($"EnemiesWave@RespawnFromRecord failed wave='{WaveType}' uid='{record.SpawnedCharacterUID}': {ex.Message}");
-#if DEBUG
-                OutwardGameSettings.LogMessage(ex.ToString());
-#endif
-                return null;
-            }
-        }
-
-        /// <summary>
-        /// Creates a wave/template instance for restore. Subclasses should return their concrete template type
-        /// with default AI/faction/config, without randomizing equipment/stats/skills.
-        /// </summary>
-        protected virtual EnemyTemplate CreateTemplateForRestore(EnemySpawnRecord record, Vector3 position)
-        {
-            return new EnemyTemplate
-            {
-                Name = record?.SpawnName ?? EnemyNamePrefix,
-                AddCombatAI = true,
-                SpawnPosition = position,
-                Template = new SL_Character()
-                {
-                    Name = record?.SpawnName ?? EnemyNamePrefix,
-                    UID = record?.SpawnedCharacterUID ?? UID.Generate().Value,
-                }
-            };
+            return AddEnemy(record.SpawnName, position, record.SpawnedCharacterUID);
         }
 
         protected void RegisterSpawn(EnemyTemplate enemy, Vector3 position, int equipmentPrice, bool scaleByPartyWealth)

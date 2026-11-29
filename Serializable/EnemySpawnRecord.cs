@@ -27,11 +27,5 @@ namespace OutwardGameSettings.Serializable
         public float BurntHealth;
         public List<EnemySpawnEquipmentEntry> EquippedItems = new List<EnemySpawnEquipmentEntry>();
         public List<int> LearnedSkillItemIds = new List<int>();
-
-        // Backward-compatible restore metadata. Older saves will deserialize missing fields as defaults.
-        public string AIType;
-        public float ScaleX = 1f;
-        public float ScaleY = 1f;
-        public float ScaleZ = 1f;
     }
 }

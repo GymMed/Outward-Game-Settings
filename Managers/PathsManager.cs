@@ -85,32 +85,8 @@ namespace OutwardGameSettings.Managers
 
         public static bool TryGetLocalCharacterUID(out string characterUID)
         {
-            characterUID = null;
-            try
-            {
-                CharacterManager characterManager = CharacterManager.Instance;
-                if (characterManager == null)
-                    return false;
-
-                string[] localPlayersUID = Global.Lobby?.LocalPlayersUID;
-                if (localPlayersUID == null || localPlayersUID.Length == 0 || string.IsNullOrEmpty(localPlayersUID[0]))
-                    return false;
-
-                Character localCharacter = characterManager.GetCharacterFromPlayer(localPlayersUID[0]);
-                if (localCharacter == null)
-                    localCharacter = characterManager.GetFirstLocalCharacter();
-
-                characterUID = localCharacter?.UID;
-                return !string.IsNullOrEmpty(characterUID);
-            }
-            catch (Exception ex)
-            {
-#if DEBUG
-                OutwardGameSettings.LogMessage($"PathsManager@TryGetLocalCharacterUID failed: {ex.Message}");
-#endif
-                characterUID = null;
-                return false;
-            }
+            characterUID = CharacterManager.Instance?.GetFirstLocalCharacter()?.UID;
+            return !string.IsNullOrEmpty(characterUID);
         }
 
         public static bool TryGetLocalCharacterFilePath(string fileName, out string path)

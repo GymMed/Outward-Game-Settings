@@ -95,12 +95,6 @@ namespace OutwardGameSettings.Patches
                 // NO UI NOTIFICATION FOR AI - just return false
                 if (!hasWeapon || !hasAmmo)
                 {
-#if DEBUG
-                    global::OutwardGameSettings.Managers.RestoreDiagnostics.Breadcrumb(
-                        "skill-base-req-fail",
-                        ownerCharacter?.UID,
-                        $"skill={__instance?.ItemID ?? 0} name='{__instance?.Name}' hasWeapon={hasWeapon} hasAmmo={hasAmmo} trying={_TryingToActivate}");
-#endif
                     __result = false;
                     return false;
                 }
@@ -109,12 +103,6 @@ namespace OutwardGameSettings.Patches
                 if (hasWeapon && __instance.RequireImbue && 
                     (ownerCharacter.CurrentWeapon == null || !ownerCharacter.CurrentWeapon.Imbued))
                 {
-#if DEBUG
-                    global::OutwardGameSettings.Managers.RestoreDiagnostics.Breadcrumb(
-                        "skill-base-req-fail",
-                        ownerCharacter?.UID,
-                        $"skill={__instance?.ItemID ?? 0} name='{__instance?.Name}' reason=imbue trying={_TryingToActivate}");
-#endif
                     __result = false;
                     return false;
                 }
@@ -148,12 +136,6 @@ namespace OutwardGameSettings.Patches
                     // NO UI NOTIFICATION FOR AI - just return false
                     if (!hasTag)
                     {
-#if DEBUG
-                        global::OutwardGameSettings.Managers.RestoreDiagnostics.Breadcrumb(
-                            "skill-base-req-fail",
-                            ownerCharacter?.UID,
-                            $"skill={__instance?.ItemID ?? 0} name='{__instance?.Name}' reason=tag trying={_TryingToActivate}");
-#endif
                         __result = false;
                         return false;
                     }
@@ -190,12 +172,6 @@ namespace OutwardGameSettings.Patches
                         !ownerCharacter.Inventory.OwnsItem(skill.RequiredItems[i].Item.ItemID, 
                                                             skill.RequiredItems[i].Quantity))
                     {
-#if DEBUG
-                        global::OutwardGameSettings.Managers.RestoreDiagnostics.Breadcrumb(
-                            "skill-base-req-fail",
-                            ownerCharacter?.UID,
-                            $"skill={skill?.ItemID ?? 0} name='{skill?.Name}' reason=required-item missing={skill.RequiredItems[i].Item.ItemID} qty={skill.RequiredItems[i].Quantity} trying={tryingToActivate}");
-#endif
                         // NO UI NOTIFICATION FOR AI
                         return false;
                     }

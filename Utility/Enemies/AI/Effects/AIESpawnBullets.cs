@@ -11,28 +11,32 @@ namespace OutwardGameSettings.Utility.Enemies.AI.Effects
         public override void PerformEffect(CharacterAI _owner, object[] _params)
         {
             base.PerformEffect(_owner, _params);
-            if (!PhotonNetwork.isMasterClient)
-                return;
+            if (PhotonNetwork.isMasterClient)
+            {
+                if (_owner.Character?.Inventory?.Pouch == null)
+                    return;
 
-            Character character = _owner?.Character;
-            CharacterInventory inventory = character?.Inventory;
-            if (inventory == null)
-                return;
-
-            const int bulletsId = 4400080;
-
-            // Idempotent: bullets may be in pouch, bag, or other inventory containers.
-            if (inventory.OwnsItem(bulletsId, 1))
-                return;
-
-            Item item = ResourcesPrefabManager.Instance.GenerateItem(bulletsId.ToString());
-            if (item == null)
-                return;
-
-            inventory.GenerateItem(item, 5, false);
+                List<Item> inventoryItems = _owner.Character.Inventory.Pouch.GetContainedItems();
+                int bulletsId = 4400080;
+                
+                if(inventoryItems.Count > 0)
+                {
+                    foreach (Item inventoryItem in inventoryItems)
+                    {
+                        if (inventoryItem.ItemID != bulletsId)
+                            continue;
 #if DEBUG
-            OutwardGameSettings.LogMessage($"AIESpawnBullets@PerformEffect Bullets added to inventory uid='{character?.UID}'");
+                        OutwardGameSettings.LogMessage($"AIESpawnBullets@PerformEffect Bullets added to inventory!");
 #endif
+                        return;
+                    }
+                }
+
+                Item item = ResourcesPrefabManager.Instance.GenerateItem(bulletsId.ToString());
+
+                if (item != null)
+                    _owner.Character.Inventory.GenerateItem(item, 5, false);
+            }
         }
     }
 }

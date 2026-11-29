@@ -1,4 +1,4 @@
-﻿using OutwardGameSettings.Managers;
+using OutwardGameSettings.Managers;
 using OutwardGameSettings.Utility.Enemies.Data;
 using OutwardGameSettings.Utility.Enums;
 using System;
@@ -8,8 +8,6 @@ namespace OutwardGameSettings.Utility.Enemies
 {
     public class SkeletonTemplate : AnyWeaponEnemyTemplate
     {
-        protected override bool AllowRestoreWeaponlessPoolSkills => false;
-
         public int backPackChance = 20;
 
         public void SpawnRandomSkeleton(string characterUid = null)

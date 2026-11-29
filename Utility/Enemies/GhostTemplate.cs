@@ -1,4 +1,4 @@
-﻿using OutwardGameSettings.Managers;
+using OutwardGameSettings.Managers;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -20,14 +20,6 @@ namespace OutwardGameSettings.Utility.Enemies
         public override void ApplyStats()
         {
             Template.Health = 175;
-            Template.HealthRegen = 5;
-        }
-
-        protected override void ApplyRestoreStats()
-        {
-            if (Template == null)
-                return;
-
             Template.HealthRegen = 5;
         }
 

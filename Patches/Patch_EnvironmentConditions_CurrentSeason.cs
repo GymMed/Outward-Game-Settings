@@ -1,4 +1,4 @@
-﻿using HarmonyLib;
+using HarmonyLib;
 using OutwardGameSettings.Managers;
 using System;
 using UnityEngine;

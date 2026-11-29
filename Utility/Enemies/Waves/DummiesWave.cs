@@ -1,5 +1,4 @@
-﻿using OutwardGameSettings.Serializable;
-using SideLoader;
+﻿using SideLoader;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -49,11 +48,6 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
                     Weapon_ID = 2000010,
                 }
             };
-        }
-
-        protected override EnemyTemplate CreateTemplateForRestore(EnemySpawnRecord record, Vector3 position)
-        {
-            return GetDummyTemplate(record?.SpawnName ?? EnemyNamePrefix, position, record?.SpawnedCharacterUID);
         }
 
         public List<GlobalAudioManager.Sounds> GetAmbushSoundsList()
