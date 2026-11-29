@@ -40,10 +40,7 @@ namespace OutwardGameSettings.Utility.Enemies.AI
                         stamped++;
                 }
 
-                if (stamped > 0)
-                {
-                    RestoreDiagnostics.Breadcrumb("ai-conditions-stamped", character.UID, $"count={stamped} context={context ?? ""}");
-                }
+
             }
             catch (Exception ex)
             {
