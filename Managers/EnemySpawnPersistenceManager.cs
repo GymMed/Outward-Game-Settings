@@ -83,6 +83,15 @@ namespace OutwardGameSettings.Managers
                 record.RotZ = rot.z;
                 record.RotW = rot.w;
 
+                try
+                {
+                    Vector3 scale = character.transform.localScale;
+                    if (scale.x > 0.001f) record.ScaleX = scale.x;
+                    if (scale.y > 0.001f) record.ScaleY = scale.y;
+                    if (scale.z > 0.001f) record.ScaleZ = scale.z;
+                }
+                catch { /* ignore */ }
+
                 record.EquipmentPrice = Mathf.Max(0, equipmentPrice);
                 record.ScaleByPartyWealth = scaleByPartyWealth;
                 record.IsDead = IsCharacterDead(character);
@@ -1155,9 +1164,12 @@ namespace OutwardGameSettings.Managers
                 IsDead = source.IsDead,
                 CurrentHealth = source.CurrentHealth,
                 MaxHealth = source.MaxHealth,
-                BurntHealth = source.BurntHealth,
                 EquippedItems = source.EquippedItems?.Select(CloneEquipment).Where(e => e != null).ToList() ?? new List<EnemySpawnEquipmentEntry>(),
-                LearnedSkillItemIds = source.LearnedSkillItemIds?.ToList() ?? new List<int>()
+                LearnedSkillItemIds = source.LearnedSkillItemIds?.ToList() ?? new List<int>(),
+                AIType = source.AIType,
+                ScaleX = source.ScaleX,
+                ScaleY = source.ScaleY,
+                ScaleZ = source.ScaleZ
             };
         }
 

@@ -24,8 +24,13 @@ namespace OutwardGameSettings.Serializable
         // Runtime character state for persistence across scene reloads.
         public float CurrentHealth = -1f;
         public float MaxHealth = -1f;
-        public float BurntHealth;
         public List<EnemySpawnEquipmentEntry> EquippedItems = new List<EnemySpawnEquipmentEntry>();
         public List<int> LearnedSkillItemIds = new List<int>();
+
+        // Restore metadata. Missing in old saves -> defaults.
+        public string AIType;
+        public float ScaleX = 1f;
+        public float ScaleY = 1f;
+        public float ScaleZ = 1f;
     }
 }

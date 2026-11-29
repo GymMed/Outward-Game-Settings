@@ -1,17 +1,13 @@
-using HarmonyLib;
 using OutwardGameSettings.Serializable;
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Reflection;
 using UnityEngine;
 
 namespace OutwardGameSettings.Managers
 {
     public static class EnemySpawnStateService
     {
-        private static readonly FieldInfo BurntHealthField = AccessTools.Field(typeof(CharacterStats), "m_burntHealth");
-
         public static bool IsCharacterReady(Character character, bool requireSkills = true)
         {
             try
@@ -49,7 +45,7 @@ namespace OutwardGameSettings.Managers
                 CaptureEquipment(record, character);
                 CaptureSkills(record, character);
 #if DEBUG
-                OutwardGameSettings.LogMessage($"EnemySpawnStateService@Capture uid='{character.UID}' scene='{record.SceneName}' hp={record.CurrentHealth:F1}/{record.MaxHealth:F1} eq={record.EquippedItems?.Count ?? 0} skills={record.LearnedSkillItemIds?.Count ?? 0}");
+                OutwardGameSettings.LogMessage($"EnemySpawnStateService@Capture uid='{character.UID}' scene='{record.SceneName}' hp={record.CurrentHealth:F1}/{record.MaxHealth:F1} eq={record.EquippedItems?.Count ?? 0} skills={record.LearnedSkillItemIds?.Count ?? 0} scale={record.ScaleX:F2},{record.ScaleY:F2},{record.ScaleZ:F2}");
 #endif
             }
             catch (Exception ex)
@@ -161,6 +157,11 @@ namespace OutwardGameSettings.Managers
                 record.RotZ = rot.z;
                 record.RotW = rot.w;
 
+                Vector3 scale = SanitizeScale(character.transform.localScale);
+                record.ScaleX = scale.x;
+                record.ScaleY = scale.y;
+                record.ScaleZ = scale.z;
+
                 string sceneName = SceneManagerHelper.ActiveSceneName;
                 if (!string.IsNullOrEmpty(sceneName))
                     record.SceneName = sceneName;
@@ -188,7 +189,7 @@ namespace OutwardGameSettings.Managers
                 Quaternion rotation = GetSafeRotation(record, character.transform.rotation);
 
 #if DEBUG
-                OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplyTransform uid='{character.UID}' recordUid='{record.SpawnedCharacterUID}' pos={position} rot={rotation.eulerAngles}");
+                OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplyTransform uid='{character.UID}' recordUid='{record.SpawnedCharacterUID}' pos={position} rot={rotation.eulerAngles} scale={GetRecordScale(record)}");
 #endif
 
                 try
@@ -204,6 +205,8 @@ namespace OutwardGameSettings.Managers
 #endif
                     character.transform.SetPositionAndRotation(position, rotation);
                 }
+
+                ApplyScale(record, character);
             }
             catch (Exception ex)
             {
@@ -228,6 +231,48 @@ namespace OutwardGameSettings.Managers
             return rotation;
         }
 
+        public static Vector3 GetRecordScale(EnemySpawnRecord record)
+        {
+            if (record == null)
+                return Vector3.one;
+
+            return SanitizeScale(new Vector3(record.ScaleX, record.ScaleY, record.ScaleZ));
+        }
+
+        private static Vector3 SanitizeScale(Vector3 scale)
+        {
+            float x = SanitizeScaleAxis(scale.x);
+            float y = SanitizeScaleAxis(scale.y);
+            float z = SanitizeScaleAxis(scale.z);
+            return new Vector3(x, y, z);
+        }
+
+        private static float SanitizeScaleAxis(float value)
+        {
+            if (float.IsNaN(value) || float.IsInfinity(value) || value <= 0.001f)
+                return 1f;
+            return Mathf.Clamp(value, 0.1f, 10f);
+        }
+
+        private static void ApplyScale(EnemySpawnRecord record, Character character)
+        {
+            if (record == null || character == null)
+                return;
+
+            try
+            {
+                character.transform.localScale = GetRecordScale(record);
+            }
+            catch (Exception ex)
+            {
+#if DEBUG
+                OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplyScale failed uid='{character?.UID}': {ex.Message}");
+#else
+                _ = ex;
+#endif
+            }
+        }
+
         public static void CaptureVitals(EnemySpawnRecord record, Character character)
         {
             if (record == null || character?.Stats == null)
@@ -235,9 +280,12 @@ namespace OutwardGameSettings.Managers
 
             try
             {
+                float baseMax = character.Stats.BaseMaxHealth;
+                if (baseMax <= 0f)
+                    baseMax = character.Stats.MaxHealth;
+
                 record.CurrentHealth = character.Stats.CurrentHealth;
-                record.MaxHealth = character.Stats.MaxHealth;
-                record.BurntHealth = character.Stats.BurntHealth;
+                record.MaxHealth = Mathf.Max(1f, baseMax);
             }
             catch (Exception ex)
             {
@@ -353,25 +401,31 @@ namespace OutwardGameSettings.Managers
 
             try
             {
-                if (record.MaxHealth > 0f)
-                    character.Stats.BaseMaxHealth = record.MaxHealth;
+                float currentBase = character.Stats.BaseMaxHealth;
+                float currentMax = character.Stats.MaxHealth;
+                float baseToApply = record.MaxHealth;
 
-                float burnt = Mathf.Max(0f, record.BurntHealth);
-                if (BurntHealthField != null)
+                if (baseToApply > 0f)
                 {
-                    float max = record.MaxHealth > 0f ? record.MaxHealth : character.Stats.MaxHealth;
-                    burnt = Mathf.Clamp(burnt, 0f, max * 0.9f);
-                    BurntHealthField.SetValue(character.Stats, burnt);
-                }
-                else if (character.Stats.BurntHealth > 0f)
-                {
-                    character.Stats.RestoreBurntHealth(character.Stats.BurntHealth, false);
+                    // Guard against legacy compounded saves where effective MaxHealth was persisted as BaseMaxHealth.
+                    float saneCap = Mathf.Max(1000f, currentBase * 10f, currentMax * 10f);
+                    if (currentBase > 0f && baseToApply > saneCap)
+                    {
+#if DEBUG
+                        OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplyVitals clamped inflated max uid='{character.UID}' record={baseToApply:F1} currentBase={currentBase:F1} currentMax={currentMax:F1} cap={saneCap:F1}");
+#endif
+                        baseToApply = currentBase;
+                    }
+
+                    character.Stats.BaseMaxHealth = Mathf.Max(1f, baseToApply);
                 }
 
                 float targetHealth = record.CurrentHealth;
                 if (targetHealth > 0f)
                 {
                     float activeMax = character.Stats.ActiveMaxHealth;
+                    if (activeMax <= 0f)
+                        activeMax = character.Stats.MaxHealth;
                     targetHealth = Mathf.Clamp(targetHealth, 1f, Mathf.Max(1f, activeMax));
                     character.Stats.SetHealth(targetHealth);
                 }
