@@ -1,4 +1,5 @@
-﻿using SideLoader;
+﻿using OutwardGameSettings.Serializable;
+using SideLoader;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,55 +18,55 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
             EnemyNamePrefix = "Ambush Bandit";
         }
 
-        public override EnemyTemplate AddEnemy(string name, Vector3 location)
+        public override EnemyTemplate AddEnemy(string name, Vector3 location, string characterUid = null)
         {
             if (WeaponTypes != null && WeaponTypes.Count > 0)
             {
-                return AddEnemy(name, location, WeaponTypes);
+                return AddEnemy(name, location, WeaponTypes, characterUid);
             }
 
-            var dummy = GetBanditTemplate(name, location);
+            var dummy = GetBanditTemplate(name, location, characterUid);
 
-            dummy.SpawnBandit(true);
+            dummy.SpawnBandit(true, characterUid);
 
             return dummy;
         }
 
-        public override EnemyTemplate AddEnemy(string name, Vector3 position, out int unusedMoney, int equipmentPrice = 0)
+        public override EnemyTemplate AddEnemy(string name, Vector3 position, out int unusedMoney, int equipmentPrice = 0, string characterUid = null)
         {
             unusedMoney = equipmentPrice;
 
             if (WeaponTypes != null && WeaponTypes.Count > 0)
             {
-                return AddEnemy(name, position, WeaponTypes, out unusedMoney, equipmentPrice);
+                return AddEnemy(name, position, WeaponTypes, out unusedMoney, equipmentPrice, characterUid);
             }
 
-            var dummy = GetBanditTemplate(name, position);
+            var dummy = GetBanditTemplate(name, position, characterUid);
 
-            unusedMoney = dummy.SpawnBandit(true, equipmentPrice);
+            unusedMoney = dummy.SpawnBandit(true, equipmentPrice, characterUid);
 
             return dummy;
         }
 
-        public BanditTemplate AddEnemy(string name, Vector3 location, List<Weapon.WeaponType> weaponTypes, out int unusedMoney, int equipmentPrice = 0)
+        public BanditTemplate AddEnemy(string name, Vector3 location, List<Weapon.WeaponType> weaponTypes, out int unusedMoney, int equipmentPrice = 0, string characterUid = null)
         {
-            var dummy = GetBanditTemplate(name, location);
+            var dummy = GetBanditTemplate(name, location, characterUid);
 
-            unusedMoney = dummy.SpawnBandit(weaponTypes, true, equipmentPrice);
+            unusedMoney = dummy.SpawnBandit(weaponTypes, true, equipmentPrice, characterUid);
 
             return dummy;
         }
 
-        public BanditTemplate AddEnemy(string name, Vector3 location, List<Weapon.WeaponType> weaponTypes)
+        public BanditTemplate AddEnemy(string name, Vector3 location, List<Weapon.WeaponType> weaponTypes, string characterUid = null)
         {
-            var dummy = GetBanditTemplate(name, location);
+            var dummy = GetBanditTemplate(name, location, characterUid);
 
-            dummy.SpawnBandit(weaponTypes, true);
+            dummy.SpawnBandit(weaponTypes, true, characterUid);
 
             return dummy;
         }
 
-        public BanditTemplate GetBanditTemplate(string name, Vector3 location)
+        public BanditTemplate GetBanditTemplate(string name, Vector3 location, string characterUid = null)
         {
             return new BanditTemplate
             {
@@ -77,7 +78,7 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
                 Template = new SL_Character()
                 {
                     Name = name,
-                    UID = UID.Generate().Value,
+                    UID = characterUid ?? UID.Generate().Value,
                     Faction = Character.Factions.Bandits,
                     //Weapon_ID = 2000010,
                     //Shield_ID = 2000010,
@@ -87,6 +88,11 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
                     //Backpack_ID = 2000010,
                 }
             };
+        }
+
+        protected override EnemyTemplate CreateTemplateForRestore(EnemySpawnRecord record, Vector3 position)
+        {
+            return GetBanditTemplate(record?.SpawnName ?? EnemyNamePrefix, position, record?.SpawnedCharacterUID);
         }
 
         public List<GlobalAudioManager.Sounds> GetAmbushSoundsList()

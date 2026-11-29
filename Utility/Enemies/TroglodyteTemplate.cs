@@ -4,11 +4,7 @@ using OutwardGameSettings.Utility.Enemies.Data;
 using OutwardGameSettings.Utility.Enums;
 using SideLoader;
 using System;
-using System.CodeDom;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace OutwardGameSettings.Utility.Enemies
 {
@@ -16,18 +12,18 @@ namespace OutwardGameSettings.Utility.Enemies
     {
         public int chanceForRandomWeapon = 20;
 
-        public void SpawnRandomTrog()
+        public void SpawnRandomTrog(string characterUid = null)
         {
             int randomTrogDice = UnityEngine.Random.Range(0, Enum.GetValues(typeof(TroglodyteTypes)).Length);
 
-            SpawnTrogOfType((TroglodyteTypes)randomTrogDice);
+            SpawnTrogOfType((TroglodyteTypes)randomTrogDice, characterUid);
         }
 
-        public int SpawnRandomTrogForPrice(int forPrice = 0)
+        public int SpawnRandomTrogForPrice(int forPrice = 0, string characterUid = null)
         {
             int randomTrogDice = UnityEngine.Random.Range(0, Enum.GetValues(typeof(TroglodyteTypes)).Length);
 
-            return SpawnTrogOfType((TroglodyteTypes)randomTrogDice, forPrice);
+            return SpawnTrogOfType((TroglodyteTypes)randomTrogDice, forPrice, characterUid);
         }
 
         public void GiveTrogRandomWeapon(TroglodyteTypeData typeData)
@@ -107,7 +103,7 @@ namespace OutwardGameSettings.Utility.Enemies
             }
         }
 
-        public int SpawnTrogOfType(TroglodyteTypes type, int forPrice = 0)
+        public int SpawnTrogOfType(TroglodyteTypes type, int forPrice = 0, string characterUid = null)
         {
             int unusedMoney = forPrice;
 
@@ -131,7 +127,7 @@ namespace OutwardGameSettings.Utility.Enemies
 
                 AssignSkills(type);
 
-                SpawnOrReset();
+                SpawnOrReset(characterUid);
             }
             catch(Exception e)
             {
@@ -141,7 +137,7 @@ namespace OutwardGameSettings.Utility.Enemies
             return unusedMoney;
         }
 
-        public void SpawnTrogOfType(TroglodyteTypes type)
+        public void SpawnTrogOfType(TroglodyteTypes type, string characterUid = null)
         {
             try
             {
@@ -163,7 +159,7 @@ namespace OutwardGameSettings.Utility.Enemies
 
                 AssignSkills(type);
 
-                SpawnOrReset();
+                SpawnOrReset(characterUid);
 
             }
             catch(Exception e)

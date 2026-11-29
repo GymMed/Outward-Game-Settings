@@ -26,7 +26,7 @@ namespace OutwardGameSettings
         // Choose a NAME for your project, generally the same as your Assembly Name.
         public const string NAME = "Outward Game Settings";
         // Increment the VERSION when you release a new version of your mod.
-        public const string VERSION = "1.1.1";
+        public const string VERSION = "1.1.2";
 
         public static string prefix = "[GymMed-Game-Settings]";
 
@@ -53,6 +53,26 @@ namespace OutwardGameSettings
             EnemyWarsConfigs.Init(this);
             EnemySpawnsConfigs.Init(this);
             SeasonsConfigs.Init(this);
+
+#if DEBUG
+            try
+            {
+                Utility.Helpers.Testing.SeasonsDebugTests.Run();
+            }
+            catch (Exception ex)
+            {
+                LogMessage($"SeasonsDebugTests failed: {ex.Message}");
+            }
+
+            try
+            {
+                Utility.Helpers.Testing.EnemySpawnPersistenceDebugTests.Run();
+            }
+            catch (Exception ex)
+            {
+                LogMessage($"EnemySpawnPersistenceDebugTests failed: {ex.Message}");
+            }
+#endif
 
             SeasonsManager.Instance.Init();
 
@@ -133,6 +153,7 @@ namespace OutwardGameSettings
                     EnchantmentsHelper.FixFilterRecipe();
                     EnemyEquipmentManager.Instance.Init();
                     EnemyWaveManager.Instance.Init();
+                    EnemyPowerScalingManager.Instance.Init();
                 }
                 catch(Exception ex)
                 {

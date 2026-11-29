@@ -14,7 +14,17 @@ namespace OutwardGameSettings.Patches
     {
         static void Postfix()
         {
-            DataSerializer.Instance.LoadCurrentCharacterEvents();
+            try
+            {
+                DataSerializer.Instance.LoadCurrentCharacterEvents();
+            }
+            catch (Exception ex)
+            {
+                OutwardGameSettings.LogMessage($"Patch_CharacterManager_Start@Postfix failed: {ex.Message}");
+#if DEBUG
+                OutwardGameSettings.LogMessage(ex.ToString());
+#endif
+            }
         }
     }
 }

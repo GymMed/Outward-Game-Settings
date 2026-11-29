@@ -1,4 +1,5 @@
-﻿using SideLoader;
+﻿using OutwardGameSettings.Serializable;
+using SideLoader;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,25 +18,25 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
             EnemyNamePrefix = "Ambush Troglodyte";
         }
 
-        public override EnemyTemplate AddEnemy(string name, Vector3 location, out int unusedMoney, int equipmentPrice = 0)
+        public override EnemyTemplate AddEnemy(string name, Vector3 location, out int unusedMoney, int equipmentPrice = 0, string characterUid = null)
         {
-            var dummy = GetTroglodyteTemplate(name, location);
+            var dummy = GetTroglodyteTemplate(name, location, characterUid);
 
-            unusedMoney = dummy.SpawnRandomTrogForPrice(equipmentPrice);
+            unusedMoney = dummy.SpawnRandomTrogForPrice(equipmentPrice, characterUid);
 
             return dummy;
         }
 
-        public override EnemyTemplate AddEnemy(string name, Vector3 location)
+        public override EnemyTemplate AddEnemy(string name, Vector3 location, string characterUid = null)
         {
-            var dummy = GetTroglodyteTemplate(name, location);
+            var dummy = GetTroglodyteTemplate(name, location, characterUid);
 
-            dummy.SpawnRandomTrog();
+            dummy.SpawnRandomTrog(characterUid);
 
             return dummy;
         }
 
-        public TroglodyteTemplate GetTroglodyteTemplate(string name, Vector3 location)
+        public TroglodyteTemplate GetTroglodyteTemplate(string name, Vector3 location, string characterUid = null)
         {
             return new TroglodyteTemplate
             {
@@ -46,10 +47,15 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
                 Template = new SL_Character()
                 {
                     Name = name,
-                    UID = UID.Generate().Value,
+                    UID = characterUid ?? UID.Generate().Value,
                     Faction = Character.Factions.Tuanosaurs,
                 }
             };
+        }
+
+        protected override EnemyTemplate CreateTemplateForRestore(EnemySpawnRecord record, Vector3 position)
+        {
+            return GetTroglodyteTemplate(record?.SpawnName ?? EnemyNamePrefix, position, record?.SpawnedCharacterUID);
         }
 
         public List<GlobalAudioManager.Sounds> GetAmbushSoundsList()

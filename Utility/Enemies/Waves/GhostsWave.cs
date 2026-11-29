@@ -1,4 +1,5 @@
-﻿using SideLoader;
+﻿using OutwardGameSettings.Serializable;
+using SideLoader;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,22 +18,22 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
             EnemyNamePrefix = "Ambush Ghost";
         }
 
-        public override EnemyTemplate AddEnemy(string name, Vector3 location, out int unusedMoney, int equipmentPrice = 0)
+        public override EnemyTemplate AddEnemy(string name, Vector3 location, out int unusedMoney, int equipmentPrice = 0, string characterUid = null)
         {
             unusedMoney = equipmentPrice;
-            return AddEnemy(name, location);
+            return AddEnemy(name, location, characterUid);
         }
 
-        public override EnemyTemplate AddEnemy(string name, Vector3 location)
+        public override EnemyTemplate AddEnemy(string name, Vector3 location, string characterUid = null)
         {
-            var dummy = GetGhostTemplate(name, location);
+            var dummy = GetGhostTemplate(name, location, characterUid);
 
-            dummy.SpawGhost();
+            dummy.SpawGhost(characterUid);
 
             return dummy;
         }
 
-        public GhostTemplate GetGhostTemplate(string name, Vector3 location)
+        public GhostTemplate GetGhostTemplate(string name, Vector3 location, string characterUid = null)
         {
             return new GhostTemplate 
             {
@@ -44,10 +45,15 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
                 Template = new SL_Character()
                 {
                     Name = name,
-                    UID = UID.Generate().Value,
+                    UID = characterUid ?? UID.Generate().Value,
                     Faction = Character.Factions.CorruptionSpirit,
                 }
             };
+        }
+
+        protected override EnemyTemplate CreateTemplateForRestore(EnemySpawnRecord record, Vector3 position)
+        {
+            return GetGhostTemplate(record?.SpawnName ?? EnemyNamePrefix, position, record?.SpawnedCharacterUID);
         }
 
         public List<GlobalAudioManager.Sounds> GetAmbushSoundsList()

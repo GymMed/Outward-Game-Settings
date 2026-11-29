@@ -1,10 +1,6 @@
 ﻿using HarmonyLib;
 using OutwardGameSettings.Managers;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace OutwardGameSettings.Patches
 {
@@ -13,7 +9,32 @@ namespace OutwardGameSettings.Patches
     {
         static void Postfix()
         {
-            DataSerializer.Instance.SaveCurrentCharacterEvents();
+            try
+            {
+                if (!PathsManager.TryGetLocalCharacterUID(out string uid))
+                {
+#if DEBUG
+                    OutwardGameSettings.LogMessage("Patch_WorldSave_PrepareSave@Postfix skipped: no local character UID");
+#endif
+                    return;
+                }
+
+#if DEBUG
+                OutwardGameSettings.LogMessage($"Patch_WorldSave_PrepareSave@Postfix uid='{uid}'");
+#endif
+                SeasonsManager.Instance.EnsureCustomSeasonsReady();
+                SeasonsManager.Instance.CaptureCurrentSeasonState();
+                SeasonsManager.Instance.SaveSeasonStateForCharacter(uid);
+                DataSerializer.Instance.SaveCharacterEvents(uid);
+                EnemyWaveManager.Instance.SpawnPersistence?.SaveForCharacter(uid);
+            }
+            catch (Exception ex)
+            {
+                OutwardGameSettings.LogMessage($"Patch_WorldSave_PrepareSave@Postfix failed: {ex.Message}");
+#if DEBUG
+                OutwardGameSettings.LogMessage(ex.ToString());
+#endif
+            }
         }
     }
 }

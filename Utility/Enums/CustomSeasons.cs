@@ -35,12 +35,14 @@ namespace OutwardGameSettings.Utility.Enums
 
         private static void RebuildSeasons()
         {
-            #if DEBUG
-                OutwardGameSettings.LogMessage("Rebuilding custom seasons (scene reload detected)");
-            #endif
+#if DEBUG
+            OutwardGameSettings.LogMessage("Rebuilding custom seasons (scene reload detected)");
+#endif
 
             if (_seasons != null)
             {
+                RemoveSeasonEffects(_seasons);
+
                 foreach (var pair in _seasons)
                 {
                     if (pair.Value?.Season != null)
@@ -192,7 +194,7 @@ namespace OutwardGameSettings.Utility.Enums
             foggySpirits.FogDensity = 0.1f;
             foggySpirits.EventThreshold = 0.5f;
 
-            BasicSeason basicSeason = new BasicSeason(foggySpirits, CustomSeasons.Winter);
+            BasicSeason basicSeason = new BasicSeason(foggySpirits, CustomSeasons.FoggySpirits);
             basicSeason.IsSafe = false;
             basicSeason.OnHour += () =>
             {
@@ -265,37 +267,14 @@ namespace OutwardGameSettings.Utility.Enums
             foggySpirits.FogDensity = 0.008f;
             foggySpirits.EventThreshold = 1.0f;
 
-            BasicSeason basicSeason = new BasicSeason(foggySpirits, CustomSeasons.Winter);
+            BasicSeason basicSeason = new BasicSeason(foggySpirits, CustomSeasons.GreatWar);
             basicSeason.IsSafe = false;
             basicSeason.OnHour += () =>
             {
-                int spawnEnemyType = UnityEngine.Random.Range(0, 4);
-
-                OutwardGameSettings.LogMessage($"Setting enemies by Great War season.");
-
-                switch (spawnEnemyType)
-                {
-                    case 0:
-                        {
-                            EnemyWaveManager.Instance.StartWarOfRandomSize();
-                            break;
-                        }
-                    case 1:
-                        {
-                            EnemyWaveManager.Instance.SpawnRandomWave(false);
-                            break;
-                        }
-                    case 2:
-                        {
-                            EnemyWaveManager.Instance.SpawnRandomWanderer();
-                            break;
-                        }
-                    case 3:
-                    default:
-                        {
-                            return;
-                        }
-                }
+#if DEBUG
+                OutwardGameSettings.LogMessage("CustomSeasonsHelper@GetGreatWarSeason hourly tick routed through EnemyWaveManager.");
+#endif
+                EnemyWaveManager.Instance.TrySpawnGreatWarHourlyEncounter();
             };
 
             return basicSeason;
@@ -303,17 +282,27 @@ namespace OutwardGameSettings.Utility.Enums
         
         public static void RemovePreviousSeasonEffects()
         {
-            TOD_Time time = TOD_Sky.Instance.TODTime;
+            RemoveSeasonEffects(_seasons);
+        }
 
+        private static void RemoveSeasonEffects(Dictionary<CustomSeasons, BasicSeason> seasons)
+        {
+            if (seasons == null)
+                return;
+
+            TOD_Time time = TOD_Sky.Instance?.TODTime;
             if (time == null)
             {
-                OutwardGameSettings.LogMessage($"Patch_EnvironmentConditions_StartSeasonTime@Prefix TODTime is missing! Cannot set season effects.");
+#if DEBUG
+                OutwardGameSettings.LogMessage("CustomSeasonsHelper@RemoveSeasonEffects TODTime is missing! Cannot remove season effects.");
+#endif
                 return;
             }
 
-            foreach (KeyValuePair<CustomSeasons, BasicSeason> season in CustomSeasonsHelper.Seasons)
+            foreach (KeyValuePair<CustomSeasons, BasicSeason> season in seasons)
             {
-                time.OnHour -= season.Value.OnHour;
+                if (season.Value?.OnHour != null)
+                    time.OnHour -= season.Value.OnHour;
             }
         }
 

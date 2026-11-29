@@ -1,10 +1,7 @@
 ﻿using HarmonyLib;
 using OutwardGameSettings.Managers;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using UnityEngine;
 
 namespace OutwardGameSettings.Patches
 {
@@ -13,48 +10,77 @@ namespace OutwardGameSettings.Patches
     {
         static bool Prefix(EnvironmentConditions __instance, ref Season __result)
         {
-            var seasons = __instance.Seasons;
-            int id = __instance.m_currentSeasonID;
-
-            if (seasons == null || id < 0 || id >= seasons.Count)
+            try
             {
-                OutwardGameSettings.LogMessage($"Tried to get season! setting {id}");
+                var seasons = __instance?.Seasons;
+                int id = __instance != null ? __instance.m_currentSeasonID : -1;
 
-                SeasonsManager.Instance.TempSeasonIndex = __instance.m_currentSeasonID;
-                SeasonsManager.Instance.HasAddedTempSeasonIndex = false;
-                int availableSeasonId = GetNotNullSeasonID();
-
-                if(availableSeasonId < 0)
+                if (seasons == null || seasons.Count == 0)
                 {
-                    availableSeasonId = 0;
-                    EnvironmentConditions.Instance.SeasonsEnabled = false;
+                    __result = null;
+                    return false;
                 }
-                __instance.m_currentSeasonID = availableSeasonId;
-                __result = seasons[0];
-                return false; // skip original getter completely
-            }
 
-            var season = seasons[id];
-            if (season == null)
+                if (id < 0 || id >= seasons.Count)
+                {
+#if DEBUG
+                    OutwardGameSettings.LogMessage($"Tried to get season! setting {id}");
+#endif
+                    SeasonsManager.Instance.MarkPendingRestore(id);
+
+                    int availableSeasonId = GetNotNullSeasonID(__instance);
+                    if (availableSeasonId < 0)
+                        availableSeasonId = 0;
+
+                    __instance.m_currentSeasonID = availableSeasonId;
+                    __result = seasons[Mathf.Clamp(availableSeasonId, 0, seasons.Count - 1)];
+                    return false; // skip original getter completely
+                }
+
+                var season = seasons[id];
+                if (season == null)
+                {
+                    int availableSeasonId = GetNotNullSeasonID(__instance);
+                    if (availableSeasonId < 0)
+                        availableSeasonId = 0;
+
+                    __instance.m_currentSeasonID = availableSeasonId;
+                    __result = seasons[Mathf.Clamp(availableSeasonId, 0, seasons.Count - 1)];
+                    return false;
+                }
+
+                __result = season;
+                return false; // we fully replace the getter
+            }
+            catch (Exception ex)
             {
-                __result = seasons[0];
-                return false;
+                OutwardGameSettings.LogMessage($"Patch_EnvironmentConditions_CurrentSeason@Prefix failed: {ex.Message}");
+#if DEBUG
+                OutwardGameSettings.LogMessage(ex.ToString());
+#endif
+                return true;
             }
-
-            __result = season;
-            return false; // we fully replace the getter
         }
 
-        private static int GetNotNullSeasonID()
+        private static int GetNotNullSeasonID(EnvironmentConditions env)
         {
-            int totalSeasons = EnvironmentConditions.Instance.Seasons.Count();
-
-            for(int currentSeason = 0; currentSeason < totalSeasons; currentSeason++)
+            try
             {
-                if(EnvironmentConditions.Instance.Seasons[currentSeason] != null)
+                if (env?.Seasons == null)
+                    return -1;
+
+                int totalSeasons = env.Seasons.Count;
+                for (int currentSeason = 0; currentSeason < totalSeasons; currentSeason++)
                 {
-                    return currentSeason;
+                    if (env.Seasons[currentSeason] != null)
+                    {
+                        return currentSeason;
+                    }
                 }
+            }
+            catch
+            {
+                // ignore
             }
 
             return -1;

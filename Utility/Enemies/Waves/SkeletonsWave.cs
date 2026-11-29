@@ -1,4 +1,5 @@
 ﻿using OutwardGameSettings.Managers;
+using OutwardGameSettings.Serializable;
 using ParadoxNotion.Internal;
 using SideLoader;
 using System;
@@ -19,51 +20,51 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
             EnemyNamePrefix = "Ambush Skeleton";
         }
 
-        public override EnemyTemplate AddEnemy(string name, Vector3 location)
+        public override EnemyTemplate AddEnemy(string name, Vector3 location, string characterUid = null)
         {
             if(WeaponTypes != null && WeaponTypes.Count > 0)
-                return AddEnemy(name, location, WeaponTypes);
+                return AddEnemy(name, location, WeaponTypes, characterUid);
 
-            var dummy = GetSkeletonTemplate(name, location);
+            var dummy = GetSkeletonTemplate(name, location, characterUid);
 
-            dummy.SpawnRandomSkeleton();
+            dummy.SpawnRandomSkeleton(characterUid);
 
             return dummy;
         }
 
-        public override EnemyTemplate AddEnemy(string name, Vector3 position, out int unusedMoney, int equipmentPrice = 0)
+        public override EnemyTemplate AddEnemy(string name, Vector3 position, out int unusedMoney, int equipmentPrice = 0, string characterUid = null)
         {
             unusedMoney = equipmentPrice;
 
             if(WeaponTypes != null && WeaponTypes.Count > 0)
-                return AddEnemy(name, position, WeaponTypes, out unusedMoney, equipmentPrice);
+                return AddEnemy(name, position, WeaponTypes, out unusedMoney, equipmentPrice, characterUid);
 
-            var dummy = GetSkeletonTemplate(name, position);
+            var dummy = GetSkeletonTemplate(name, position, characterUid);
 
-            unusedMoney = dummy.SpawnRandomSkeletonForPrice(equipmentPrice);
+            unusedMoney = dummy.SpawnRandomSkeletonForPrice(equipmentPrice, characterUid);
 
             return dummy;
         }
 
-        public SkeletonTemplate AddEnemy(string name, Vector3 location, List<Weapon.WeaponType> weaponTypes, out int unusedMoney, int equipmentPrice = 0)
+        public SkeletonTemplate AddEnemy(string name, Vector3 location, List<Weapon.WeaponType> weaponTypes, out int unusedMoney, int equipmentPrice = 0, string characterUid = null)
         {
-            var dummy = GetSkeletonTemplate(name, location);
+            var dummy = GetSkeletonTemplate(name, location, characterUid);
 
-            unusedMoney = dummy.SpawnRandomSkeletonForPrice(weaponTypes, equipmentPrice);
+            unusedMoney = dummy.SpawnRandomSkeletonForPrice(weaponTypes, equipmentPrice, characterUid);
 
             return dummy;
         }
 
-        public EnemyTemplate AddEnemy(string name, Vector3 location, List<Weapon.WeaponType> weaponTypes)
+        public EnemyTemplate AddEnemy(string name, Vector3 location, List<Weapon.WeaponType> weaponTypes, string characterUid = null)
         {
-            var dummy = GetSkeletonTemplate(name, location);
+            var dummy = GetSkeletonTemplate(name, location, characterUid);
 
-            dummy.SpawnRandomSkeleton(weaponTypes);
+            dummy.SpawnRandomSkeleton(weaponTypes, characterUid);
 
             return dummy;
         }
 
-        public SkeletonTemplate GetSkeletonTemplate(string name, Vector3 location)
+        public SkeletonTemplate GetSkeletonTemplate(string name, Vector3 location, string characterUid = null)
         {
             return new SkeletonTemplate
             {
@@ -75,10 +76,15 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
                 Template = new SL_Character()
                 {
                     Name = name,
-                    UID = UID.Generate().Value,
+                    UID = characterUid ?? UID.Generate().Value,
                     Faction = Character.Factions.Mercs,
                 }
             };
+        }
+
+        protected override EnemyTemplate CreateTemplateForRestore(EnemySpawnRecord record, Vector3 position)
+        {
+            return GetSkeletonTemplate(record?.SpawnName ?? EnemyNamePrefix, position, record?.SpawnedCharacterUID);
         }
 
         public List<GlobalAudioManager.Sounds> GetAmbushSoundsList()

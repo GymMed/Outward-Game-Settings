@@ -1,10 +1,6 @@
 ﻿using HarmonyLib;
 using OutwardGameSettings.Managers;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace OutwardGameSettings.Patches
 {
@@ -13,15 +9,19 @@ namespace OutwardGameSettings.Patches
     {
         static void Prefix(EnvironmentConditions __instance)
         {
-            if (EnvironmentConditions.Instance.Seasons.Count <= 0 || EnvironmentConditions.Instance.Seasons[0] == null)
-                return;
-
-            if (!SeasonsManager.HasInsertableSeason())
-                return;
-
-            if(!SeasonsManager.Instance.HasAddedSeasonEffects)
+            try
             {
-                SeasonsManager.Instance.AddHourEffectsToSeason();
+                if (__instance == null)
+                    return;
+
+                SeasonsManager.Instance.EnsureCustomSeasonsReady();
+            }
+            catch (Exception ex)
+            {
+                OutwardGameSettings.LogMessage($"Patch_EnvironmentConditions_UpdateSeason@Prefix failed: {ex.Message}");
+#if DEBUG
+                OutwardGameSettings.LogMessage(ex.ToString());
+#endif
             }
         }
     }

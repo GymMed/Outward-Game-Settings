@@ -3,58 +3,57 @@ using OutwardGameSettings.Utility.Enemies.Data;
 using OutwardGameSettings.Utility.Enums;
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace OutwardGameSettings.Utility.Enemies
 {
     public class SkeletonTemplate : AnyWeaponEnemyTemplate
     {
+        protected override bool AllowRestoreWeaponlessPoolSkills => false;
+
         public int backPackChance = 20;
 
-        public void SpawnRandomSkeleton()
+        public void SpawnRandomSkeleton(string characterUid = null)
         {
             int skeletonType = UnityEngine.Random.Range(0, Enum.GetValues(typeof(SkeletonTypes)).Length);
 
-            SpawnSkeletonOfType((SkeletonTypes)skeletonType);
+            SpawnSkeletonOfType((SkeletonTypes)skeletonType, characterUid);
         }
 
-        public int SpawnRandomSkeletonForPrice(int equipmentPrice = 0)
+        public int SpawnRandomSkeletonForPrice(int equipmentPrice = 0, string characterUid = null)
         {
             int skeletonType = UnityEngine.Random.Range(0, Enum.GetValues(typeof(SkeletonTypes)).Length);
 
-            return SpawnSkeletonOfType((SkeletonTypes)skeletonType, equipmentPrice);
+            return SpawnSkeletonOfType((SkeletonTypes)skeletonType, equipmentPrice, characterUid);
         }
 
-        public void SpawnRandomSkeleton(List<Weapon.WeaponType> types)
+        public void SpawnRandomSkeleton(List<Weapon.WeaponType> types, string characterUid = null)
         {
             int skeletonType = UnityEngine.Random.Range(0, Enum.GetValues(typeof(SkeletonTypes)).Length);
 
-            SpawnSkeletonOfTypeWithWeaponTypes((SkeletonTypes)skeletonType, types);
+            SpawnSkeletonOfTypeWithWeaponTypes((SkeletonTypes)skeletonType, types, characterUid);
         }
 
-        public int SpawnRandomSkeletonForPrice(List<Weapon.WeaponType> types, int equipmentPrice = 0)
+        public int SpawnRandomSkeletonForPrice(List<Weapon.WeaponType> types, int equipmentPrice = 0, string characterUid = null)
         {
             int skeletonType = UnityEngine.Random.Range(0, Enum.GetValues(typeof(SkeletonTypes)).Length);
 
-            return SpawnSkeletonOfTypeWithWeaponTypesForPrice((SkeletonTypes)skeletonType, types, equipmentPrice);
+            return SpawnSkeletonOfTypeWithWeaponTypesForPrice((SkeletonTypes)skeletonType, types, equipmentPrice, characterUid);
         }
 
-        public void SpawnSkeletonOfTypeWithWeaponTypes(SkeletonTypes type, List<Weapon.WeaponType> types)
+        public void SpawnSkeletonOfTypeWithWeaponTypes(SkeletonTypes type, List<Weapon.WeaponType> types, string characterUid = null)
         {
             TryToAssignWeaponTypesWithRandomWeapons(types);
-            SpawnSkeletonOfTypeWeaponless(type);
+            SpawnSkeletonOfTypeWeaponless(type, true, characterUid);
         }
 
-        public int SpawnSkeletonOfTypeWithWeaponTypesForPrice(SkeletonTypes type, List<Weapon.WeaponType> types, int withMoney = 0)
+        public int SpawnSkeletonOfTypeWithWeaponTypesForPrice(SkeletonTypes type, List<Weapon.WeaponType> types, int withMoney = 0, string characterUid = null)
         {
             TryToAssignWeaponTypesWithRandomWeapons(types, out int unusedMoney, withMoney);
-            SpawnSkeletonOfTypeWeaponless(type);
+            SpawnSkeletonOfTypeWeaponless(type, true, characterUid);
             return unusedMoney;
         }
 
-        public void SpawnSkeletonOfTypeWeaponless(SkeletonTypes type, bool hasSkills = true)
+        public void SpawnSkeletonOfTypeWeaponless(SkeletonTypes type, bool hasSkills = true, string characterUid = null)
         {
             try
             {
@@ -77,7 +76,7 @@ namespace OutwardGameSettings.Utility.Enemies
                     }
                 }
 
-                SpawnOrReset();
+                SpawnOrReset(characterUid);
             }
             catch(Exception e)
             {
@@ -85,17 +84,17 @@ namespace OutwardGameSettings.Utility.Enemies
             }
         }
 
-        public int SpawnSkeletonOfType(SkeletonTypes type, int equipmentPrice = 0)
+        public int SpawnSkeletonOfType(SkeletonTypes type, int equipmentPrice = 0, string characterUid = null)
         {
             HasNotFoundWeaponsAndAssignedRandomForPrice(out int unusedMoney, equipmentPrice);
-            SpawnSkeletonOfTypeWeaponless(type);
+            SpawnSkeletonOfTypeWeaponless(type, true, characterUid);
             return unusedMoney;
         }
 
-        public void SpawnSkeletonOfType(SkeletonTypes type)
+        public void SpawnSkeletonOfType(SkeletonTypes type, string characterUid = null)
         {
             HasNotFoundWeaponsAndAssignedRandom();
-            SpawnSkeletonOfTypeWeaponless(type);
+            SpawnSkeletonOfTypeWeaponless(type, true, characterUid);
         }
 
         public override void ApplyStats()

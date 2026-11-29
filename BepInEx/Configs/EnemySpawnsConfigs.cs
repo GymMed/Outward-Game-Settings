@@ -24,7 +24,7 @@ namespace OutwardGameSettings.BepInEx.Configs
             );
 
             var chanceEnemySpawnDescription = new ConfigDescription(
-                "What is the chance(%) of enemy spawning nearby in 24 hours?",
+                "What is the chance(%) of enemy wanderer to appear within 2 days?",
                 new AcceptableValueRange<float>(0, 100)
             );
 
@@ -37,7 +37,7 @@ namespace OutwardGameSettings.BepInEx.Configs
 
             ChanceToMeetWanderer.SettingChanged += (sender, args) =>
             {
-                EnemyHourlyEventsHelper.Events[EnemyHourlyEvents.War].CalculateHourlyChances(ChanceToMeetWanderer.Value);
+                EnemyHourlyEventsHelper.Events[EnemyHourlyEvents.Wanderer].CalculateHourlyChances(ChanceToMeetWanderer.Value);
             };
         }
     }

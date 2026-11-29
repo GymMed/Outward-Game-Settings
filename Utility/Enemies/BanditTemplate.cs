@@ -4,9 +4,6 @@ using OutwardGameSettings.Utility.Enums;
 using SideLoader;
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace OutwardGameSettings.Utility.Enemies
 {
@@ -14,31 +11,31 @@ namespace OutwardGameSettings.Utility.Enemies
     {
         public int backPackChance = 20;
 
-        public void SpawnBandit(List<Weapon.WeaponType> types, bool hasSkills = true)
+        public void SpawnBandit(List<Weapon.WeaponType> types, bool hasSkills = true, string characterUid = null)
         {
             TryToAssignWeaponTypesWithRandomWeapons(types);
-            SpawnWithRandomEquipmentAndSkills(hasSkills);
+            SpawnWithRandomEquipmentAndSkills(hasSkills, characterUid);
         }
 
-        public int SpawnBandit(List<Weapon.WeaponType> types, bool hasSkills = true, int forPrice = 0)
+        public int SpawnBandit(List<Weapon.WeaponType> types, bool hasSkills, int forPrice, string characterUid = null)
         {
             TryToAssignWeaponTypesWithRandomWeapons(types, out int unusedMoney, forPrice);
-            return SpawnWithRandomEquipmentAndSkillsForPrice(hasSkills, unusedMoney);
+            return SpawnWithRandomEquipmentAndSkillsForPrice(hasSkills, unusedMoney, characterUid);
         }
 
-        public void SpawnBandit(bool hasSkills = true)
+        public void SpawnBandit(bool hasSkills = true, string characterUid = null)
         {
             HasNotFoundWeaponsAndAssignedRandom();
-            SpawnWithRandomEquipmentAndSkills(hasSkills);
+            SpawnWithRandomEquipmentAndSkills(hasSkills, characterUid);
         }
 
-        public int SpawnBandit(bool hasSkills = true, int forPrice = 0)
+        public int SpawnBandit(bool hasSkills, int forPrice, string characterUid = null)
         {
             HasNotFoundWeaponsAndAssignedRandomForPrice(out int unusedMoney, forPrice);
-            return SpawnWithRandomEquipmentAndSkillsForPrice(hasSkills, unusedMoney);
+            return SpawnWithRandomEquipmentAndSkillsForPrice(hasSkills, unusedMoney, characterUid);
         }
 
-        public int SpawnWithRandomEquipmentAndSkillsForPrice(bool hasSkills = true, int forPrice = 0)
+        public int SpawnWithRandomEquipmentAndSkillsForPrice(bool hasSkills = true, int forPrice = 0, string characterUid = null)
         {
             try
             {
@@ -55,7 +52,7 @@ namespace OutwardGameSettings.Utility.Enemies
                     }
                 }
 
-                SpawnOrReset();
+                SpawnOrReset(characterUid);
                 return unusedMoney;
             }
             catch (Exception e)
@@ -65,7 +62,7 @@ namespace OutwardGameSettings.Utility.Enemies
             }
         }
 
-        public void SpawnWithRandomEquipmentAndSkills(bool hasSkills = true)
+        public void SpawnWithRandomEquipmentAndSkills(bool hasSkills = true, string characterUid = null)
         {
             try
             {
@@ -82,7 +79,7 @@ namespace OutwardGameSettings.Utility.Enemies
                     }
                 }
 
-                SpawnOrReset();
+                SpawnOrReset(characterUid);
             }
             catch (Exception e)
             {

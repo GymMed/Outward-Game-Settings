@@ -1,4 +1,5 @@
-﻿using SideLoader;
+﻿using OutwardGameSettings.Serializable;
+using SideLoader;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,24 +18,22 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
             EnemyNamePrefix = "Ambush Dummy";
         }
 
-        public override EnemyTemplate AddEnemy(string name, Vector3 location, out int unusedMoney, int equipmentPrice = 0)
+        public override EnemyTemplate AddEnemy(string name, Vector3 location, out int unusedMoney, int equipmentPrice = 0, string characterUid = null)
         {
             unusedMoney = equipmentPrice;
-            var dummy = AddEnemy(name, location);
-
-            return dummy;
+            return AddEnemy(name, location, characterUid);
         }
 
-        public override EnemyTemplate AddEnemy(string name, Vector3 location)
+        public override EnemyTemplate AddEnemy(string name, Vector3 location, string characterUid = null)
         {
-            var dummy = GetDummyTemplate(name, location);
+            var dummy = GetDummyTemplate(name, location, characterUid);
 
-            dummy.SpawnOrReset();
+            dummy.SpawnOrReset(characterUid);
 
             return dummy;
         }
 
-        public EnemyTemplate GetDummyTemplate(string name, Vector3 location)
+        public EnemyTemplate GetDummyTemplate(string name, Vector3 location, string characterUid = null)
         {
 
             return new EnemyTemplate
@@ -45,11 +44,16 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
                 Template = new SL_Character()
                 {
                     Name = name,
-                    UID = UID.Generate().Value,
+                    UID = characterUid ?? UID.Generate().Value,
                     Faction = Character.Factions.Bandits,
                     Weapon_ID = 2000010,
                 }
             };
+        }
+
+        protected override EnemyTemplate CreateTemplateForRestore(EnemySpawnRecord record, Vector3 position)
+        {
+            return GetDummyTemplate(record?.SpawnName ?? EnemyNamePrefix, position, record?.SpawnedCharacterUID);
         }
 
         public List<GlobalAudioManager.Sounds> GetAmbushSoundsList()

@@ -25,26 +25,41 @@ namespace OutwardGameSettings.Utility.Enums
 
     public static class EnemiesWaveTypesHelper
     {
-        public static readonly Dictionary<EnemiesWaveTypes, EnemiesWave> EnemiesWaves = new()
-        {
-            { EnemiesWaveTypes.Bandits, new BanditsWave() },
-            { EnemiesWaveTypes.Troglodytes, new TroglodytesWave() },
-            { EnemiesWaveTypes.Skeletons, new SkeletonsWave() },
-            { EnemiesWaveTypes.Ghosts, new GhostsWave() },
-#if DEBUG
-            { EnemiesWaveTypes.Dummies, new DummiesWave() },
-            { EnemiesWaveTypes.ArcherBandits, CreateSpecializedWave(EnemiesWaveTypes.Bandits, Weapon.WeaponType.Bow) },
-            { EnemiesWaveTypes.ArcherSkeletons, CreateSpecializedWave(EnemiesWaveTypes.Skeletons, Weapon.WeaponType.Bow) },
-            { EnemiesWaveTypes.GunnerBandits, CreateSpecializedWave(EnemiesWaveTypes.Bandits, Weapon.WeaponType.Pistol_OH) },
-            { EnemiesWaveTypes.GunnerSkeletons, CreateSpecializedWave(EnemiesWaveTypes.Skeletons, Weapon.WeaponType.Pistol_OH) }
-#endif
-        };
+        private static readonly Dictionary<EnemiesWaveTypes, EnemiesWave> _enemiesWaves = CreateWaves();
 
-        public static EnemiesWave CreateSpecializedWave(EnemiesWaveTypes waveType, Weapon.WeaponType weaponType)
+        public static Dictionary<EnemiesWaveTypes, EnemiesWave> EnemiesWaves => _enemiesWaves;
+
+        private static Dictionary<EnemiesWaveTypes, EnemiesWave> CreateWaves()
+        {
+            Dictionary<EnemiesWaveTypes, EnemiesWave> waves = new Dictionary<EnemiesWaveTypes, EnemiesWave>
+            {
+                { EnemiesWaveTypes.Bandits, CreateWave(EnemiesWaveTypes.Bandits, new BanditsWave()) },
+                { EnemiesWaveTypes.Troglodytes, CreateWave(EnemiesWaveTypes.Troglodytes, new TroglodytesWave()) },
+                { EnemiesWaveTypes.Skeletons, CreateWave(EnemiesWaveTypes.Skeletons, new SkeletonsWave()) },
+                { EnemiesWaveTypes.Ghosts, CreateWave(EnemiesWaveTypes.Ghosts, new GhostsWave()) },
+#if DEBUG
+                { EnemiesWaveTypes.Dummies, CreateWave(EnemiesWaveTypes.Dummies, new DummiesWave()) },
+                { EnemiesWaveTypes.ArcherBandits, CreateSpecializedWave(EnemiesWaveTypes.ArcherBandits, EnemiesWaveTypes.Bandits, Weapon.WeaponType.Bow) },
+                { EnemiesWaveTypes.ArcherSkeletons, CreateSpecializedWave(EnemiesWaveTypes.ArcherSkeletons, EnemiesWaveTypes.Skeletons, Weapon.WeaponType.Bow) },
+                { EnemiesWaveTypes.GunnerBandits, CreateSpecializedWave(EnemiesWaveTypes.GunnerBandits, EnemiesWaveTypes.Bandits, Weapon.WeaponType.Pistol_OH) },
+                { EnemiesWaveTypes.GunnerSkeletons, CreateSpecializedWave(EnemiesWaveTypes.GunnerSkeletons, EnemiesWaveTypes.Skeletons, Weapon.WeaponType.Pistol_OH) }
+#endif
+            };
+
+            return waves;
+        }
+
+        private static T CreateWave<T>(EnemiesWaveTypes waveType, T wave) where T : EnemiesWave
+        {
+            wave.WaveType = waveType;
+            return wave;
+        }
+
+        public static EnemiesWave CreateSpecializedWave(EnemiesWaveTypes specializedWaveType, EnemiesWaveTypes baseWaveType, Weapon.WeaponType weaponType)
         {
             AnyWeaponWave wave = null;
 
-            switch(waveType)
+            switch(baseWaveType)
             {
                 case EnemiesWaveTypes.Bandits:
                     {
@@ -59,11 +74,14 @@ namespace OutwardGameSettings.Utility.Enums
                 case EnemiesWaveTypes.Troglodytes:
                 default:
                     {
-                        return new DummiesWave();
+                        EnemiesWave fallback = new DummiesWave();
+                        fallback.WaveType = specializedWaveType;
+                        return fallback;
                     }                   
             }
 
             wave.WeaponTypes.Add(weaponType);
+            wave.WaveType = specializedWaveType;
 
             return wave;
         }

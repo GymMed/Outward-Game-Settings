@@ -304,7 +304,9 @@ namespace OutwardGameSettings.Managers
                     }
                 case Weapon.WeaponType.Pistol_OH:
                     {
-                        template.Template.Weapon_ID = weapon.ItemId;
+                        // Pistol_OH is an offhand weapon; SideLoader equips by prefab EquipSlot.
+                        // Keep slot mapping faithful and avoid injecting a fallback main-hand (changes combat identity).
+                        template.Template.Shield_ID = weapon.ItemId;
 
                         SL_ItemQty bullets = new SL_ItemQty();
                         bullets.ItemID = 4400080;
@@ -361,6 +363,10 @@ namespace OutwardGameSettings.Managers
                     }
             }
         }
+
+        // Intentionally no fallback-main-hand injection for Pistol_OH gunners.
+        // Restored/fresh combat identity must remain faithful to source config; incompatible skill/AI cases
+        // should be handled by equivalence/compatibility gating, not by changing equipped weapons.
 
         public void SetRandomEquipment(EnemyTemplate template)
         {

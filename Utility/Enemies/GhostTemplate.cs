@@ -9,17 +9,25 @@ namespace OutwardGameSettings.Utility.Enemies
 {
     public class GhostTemplate : EnemyTemplate
     {
-        public void SpawGhost()
+        public void SpawGhost(string characterUid = null)
         {
             int buffGrog = 8200702;
             SkillsIds.Add(buffGrog);
 
-            SpawnOrReset();
+            SpawnOrReset(characterUid);
         }
 
         public override void ApplyStats()
         {
             Template.Health = 175;
+            Template.HealthRegen = 5;
+        }
+
+        protected override void ApplyRestoreStats()
+        {
+            if (Template == null)
+                return;
+
             Template.HealthRegen = 5;
         }
 

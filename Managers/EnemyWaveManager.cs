@@ -40,10 +40,12 @@ namespace OutwardGameSettings.Managers
         private List<EnemiesWave> enemiesWaves = new();
         private int lastHour = 0;
         private int lastDay = 0;
+        private EnemySpawnPersistenceManager spawnPersistence;
 
         public List<EnemiesWave> EnemiesWaves { get => enemiesWaves; set => enemiesWaves = value; }
         public int LastHour { get => lastHour; set => lastHour = value; }
         public int LastDay { get => lastDay; set => lastDay = value; }
+        public EnemySpawnPersistenceManager SpawnPersistence => spawnPersistence ??= new EnemySpawnPersistenceManager();
 
         private void Awake()
         {
@@ -58,6 +60,8 @@ namespace OutwardGameSettings.Managers
             DontDestroyOnLoad(gameObject);
         }
 
+        private Action _todHourHandler;
+
         public void Init()
         {
             //lastDay = EnvironmentConditions.Instance.m_baseDay;
@@ -68,21 +72,27 @@ namespace OutwardGameSettings.Managers
                 EnemiesWaves.Add(wave.Value);
             }
 
-            SL.OnSceneLoaded += () =>
+            SpawnPersistence.Init();
+
+            _todHourHandler = CheckForEventChance;
+            SL.OnSceneLoaded += OnSceneLoadedHandler;
+        }
+
+        private void OnSceneLoadedHandler()
+        {
+            TOD_Time time = TOD_Sky.Instance?.TODTime;
+
+            if (time == null)
             {
-                TOD_Time time = TOD_Sky.Instance.TODTime;
+                OutwardGameSettings.LogMessage($"EnemyWaveManager@Init TODTime is missing! Cannot set enemy spawn timers.");
+            }
+            else
+            {
+                time.OnHour -= _todHourHandler;
+                time.OnHour += _todHourHandler;
+            }
 
-                if (time == null)
-                {
-                    OutwardGameSettings.LogMessage($"EnemyWaveManager@Init TODTime is missing! Cannot set enemy spawn timers.");
-                    return;
-                }
-
-                time.OnHour += () =>
-                {
-                    CheckForEventChance();
-                };
-            };
+            SpawnPersistence.OnSceneLoaded();
         }
 
         public void CheckForEventChance()
@@ -93,40 +103,108 @@ namespace OutwardGameSettings.Managers
 #endif
             CheckHourPassAndSimulateEvents();
 
-            // only ambush by bandits even though enough space for war
-            if(AreaManager.Instance.GetIsCurrentAreaTownOrCity())
-            {
-                EnemyHourlyEventsHelper.Events[EnemyHourlyEvents.War].SimulateCheck();
-                EnemyHourlyEventsHelper.Events[EnemyHourlyEvents.Wanderer].SimulateCheck();
-
-                if (!EnemyAmbushesConfigs.EnableEnemyAmbushes.Value)
-                    return;
-
-                if (EnvironmentConditions.Instance.TimeOfDay > 20f || EnvironmentConditions.Instance.TimeOfDay < 4f)
-                {
-                    EnemyHourlyEventsHelper.Events[EnemyHourlyEvents.Ambush].SimulateCheck();
-                    return;
-                }
-
-                if (!EnemyHourlyEventsHelper.Events[EnemyHourlyEvents.Ambush].PassedHourlyCheck())
-                    return;
-
-                SpawnRandomBanditWave();
+            if (TryHandleTownOrCityHourlyEncounters())
                 return;
-            }
 
-            // wars are restricted only to open worlds
             if (AreasHelper.IsCurrentAreaInOpenWorld())
             {
                 RollDiceForEvent(EnemyHourlyEvents.Ambush);
                 RollDiceForEvent(EnemyHourlyEvents.Wanderer);
                 RollDiceForEvent(EnemyHourlyEvents.War);
-
                 return;
             }
 
             RollDiceForEvent(EnemyHourlyEvents.Ambush);
             RollDiceForEvent(EnemyHourlyEvents.Wanderer);
+        }
+
+        public bool TrySpawnGreatWarHourlyEncounter()
+        {
+            if (TryHandleTownOrCityHourlyEncounters())
+                return true;
+
+            if (!AreasHelper.IsCurrentAreaInOpenWorld())
+            {
+                return TrySpawnGreatWarNonCityEncounter(allowWar: false);
+            }
+
+            return TrySpawnGreatWarNonCityEncounter(allowWar: true);
+        }
+
+        private bool TryHandleTownOrCityHourlyEncounters()
+        {
+            if (!AreaManager.Instance.GetIsCurrentAreaTownOrCity())
+                return false;
+
+            EnemyHourlyEventsHelper.Events[EnemyHourlyEvents.War].SimulateCheck();
+            EnemyHourlyEventsHelper.Events[EnemyHourlyEvents.Wanderer].SimulateCheck();
+
+            if (!CanSpawnTownOrCityAmbush())
+            {
+                EnemyHourlyEventsHelper.Events[EnemyHourlyEvents.Ambush].SimulateCheck();
+                return true;
+            }
+
+            if (!EnemyHourlyEventsHelper.Events[EnemyHourlyEvents.Ambush].PassedHourlyCheck())
+                return true;
+
+            SpawnRandomBanditWave();
+            return true;
+        }
+
+        private bool TrySpawnGreatWarNonCityEncounter(bool allowWar)
+        {
+            List<EnemyHourlyEvents> eligibleEvents = new List<EnemyHourlyEvents>();
+
+            if (EnemyAmbushesConfigs.EnableEnemyAmbushes.Value)
+                eligibleEvents.Add(EnemyHourlyEvents.Ambush);
+
+            if (EnemySpawnsConfigs.EnableRandomEnemySpawns.Value)
+                eligibleEvents.Add(EnemyHourlyEvents.Wanderer);
+
+            if (allowWar && EnemyWarsConfigs.EnableEnemyWars.Value)
+                eligibleEvents.Add(EnemyHourlyEvents.War);
+
+            if (eligibleEvents.Count == 0)
+                return false;
+
+            int randomIndex = UnityEngine.Random.Range(0, eligibleEvents.Count + 1);
+            if (randomIndex >= eligibleEvents.Count)
+                return false;
+
+            EnemyHourlyEvents selectedEvent = eligibleEvents[randomIndex];
+#if DEBUG
+            OutwardGameSettings.LogMessage($"EnemyWaveManager@TrySpawnGreatWarHourlyEncounter selected={selectedEvent} allowWar={allowWar} townOrCity={AreaManager.Instance.GetIsCurrentAreaTownOrCity()}");
+#endif
+
+            switch (selectedEvent)
+            {
+                case EnemyHourlyEvents.War:
+                    StartWarOfRandomSize();
+                    return true;
+                case EnemyHourlyEvents.Ambush:
+                    SpawnRandomWave(EnemyAmbushesConfigs.NotifyOnAmbush.Value);
+                    return true;
+                case EnemyHourlyEvents.Wanderer:
+                default:
+                    SpawnRandomWanderer();
+                    return true;
+            }
+        }
+
+        private static bool CanSpawnTownOrCityAmbush()
+        {
+            if (!EnemiesConfigs.AllowEnemyScenariosInTowns.Value || !EnemyAmbushesConfigs.EnableEnemyAmbushes.Value)
+                return false;
+
+            if (EnvironmentConditions.Instance == null)
+                return false;
+
+            float timeOfDay = EnvironmentConditions.Instance.TimeOfDay;
+            if (timeOfDay > 20f || timeOfDay < 4f)
+                return false;
+
+            return true;
         }
 
         public void RollDiceForEvent(EnemyHourlyEvents passedEvent)
