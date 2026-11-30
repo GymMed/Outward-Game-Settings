@@ -18,6 +18,20 @@ namespace OutwardGameSettings.Utility.Enums
         Archmage
     }
 
+    public static class TroglodyteArmorCatalog
+    {
+        private static readonly HashSet<int> _reservedArmorIds = new HashSet<int>(
+            TroglodyteTypesHelper.types.Values
+                .Where(data => data.ArmorId.HasValue && data.ArmorId.Value > 0)
+                .Select(data => data.ArmorId.Value)
+        );
+
+        public static IReadOnlyCollection<int> ReservedArmorIds => _reservedArmorIds;
+
+        public static bool IsReservedArmor(int itemId)
+            => _reservedArmorIds.Contains(itemId);
+    }
+
     public static class TroglodyteTypesHelper
     {
         public static readonly Dictionary<TroglodyteTypes, TroglodyteTypeData> types = new()

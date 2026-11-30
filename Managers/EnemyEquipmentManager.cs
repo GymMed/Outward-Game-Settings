@@ -362,65 +362,69 @@ namespace OutwardGameSettings.Managers
             }
         }
 
-        public void SetRandomEquipment(EnemyTemplate template)
+        public void SetRandomEquipment(EnemyTemplate template, EquipmentSelectionOptions options = null)
         {
-            if (!GetRandomArmorOfType(EquipmentSlot.EquipmentSlotIDs.Helmet, out ArmorData randomHelmet))
-                OutwardGameSettings.LogMessage($"EnemyEquipmentManager@SetRandomEquipment failed to retrieve helmet! Total armors: {armors.Count}");
+            if (GetRandomArmorOfType(EquipmentSlot.EquipmentSlotIDs.Helmet, out ArmorData randomHelmet, options))
+                template.Template.Helmet_ID = randomHelmet.ItemId;
+            else
+                LogArmorSelectionFailure(nameof(SetRandomEquipment), "helmet", options);
 
-            if (!GetRandomArmorOfType(EquipmentSlot.EquipmentSlotIDs.Chest, out ArmorData randomChest))
-                OutwardGameSettings.LogMessage($"EnemyEquipmentManager@SetRandomEquipment failed to retrieve chest! Total armors: {armors.Count}");
+            if (GetRandomArmorOfType(EquipmentSlot.EquipmentSlotIDs.Chest, out ArmorData randomChest, options))
+                template.Template.Chest_ID = randomChest.ItemId;
+            else
+                LogArmorSelectionFailure(nameof(SetRandomEquipment), "chest", options);
 
-            if (!GetRandomArmorOfType(EquipmentSlot.EquipmentSlotIDs.Foot, out ArmorData randomBoots))
-                OutwardGameSettings.LogMessage($"EnemyEquipmentManager@SetRandomEquipment failed to retrieve foot! Total armors: {armors.Count}");
-
-            template.Template.Helmet_ID = randomHelmet.ItemId;
-            template.Template.Chest_ID = randomChest.ItemId;
-            template.Template.Boots_ID = randomBoots.ItemId;
+            if (GetRandomArmorOfType(EquipmentSlot.EquipmentSlotIDs.Foot, out ArmorData randomBoots, options))
+                template.Template.Boots_ID = randomBoots.ItemId;
+            else
+                LogArmorSelectionFailure(nameof(SetRandomEquipment), "foot", options);
         }
 
-        public int SetRandomEquipmentForPrice(EnemyTemplate template, int price = 0)
+        public int SetRandomEquipmentForPrice(EnemyTemplate template, int price = 0, EquipmentSelectionOptions options = null)
         {
-            if (!GetRandomArmorOfTypeForPrice(EquipmentSlot.EquipmentSlotIDs.Helmet, out ArmorData randomHelmet, price, GetMinPrice(price)))
-                OutwardGameSettings.LogMessage($"EnemyEquipmentManager@SetRandomEquipmentForPrice failed to retrieve helmet! Total armors: {armors.Count}");
-            else
+            if (GetRandomArmorOfTypeForPrice(EquipmentSlot.EquipmentSlotIDs.Helmet, out ArmorData randomHelmet, price, GetMinPrice(price), options))
             {
                 template.Template.Helmet_ID = randomHelmet.ItemId;
                 price = Mathf.Clamp(price - randomHelmet.GoldValue, 0, price);
             }
-
-            if (!GetRandomArmorOfTypeForPrice(EquipmentSlot.EquipmentSlotIDs.Chest, out ArmorData randomChest, price, GetMinPrice(price)))
-                OutwardGameSettings.LogMessage($"EnemyEquipmentManager@SetRandomEquipmentForPrice failed to retrieve chest! Total armors: {armors.Count}");
             else
+                LogArmorSelectionFailure(nameof(SetRandomEquipmentForPrice), "helmet", options);
+
+            if (GetRandomArmorOfTypeForPrice(EquipmentSlot.EquipmentSlotIDs.Chest, out ArmorData randomChest, price, GetMinPrice(price), options))
             {
                 template.Template.Chest_ID = randomChest.ItemId;
                 price = Mathf.Clamp(price - randomChest.GoldValue, 0, price);
             }
-
-            if (!GetRandomArmorOfTypeForPrice(EquipmentSlot.EquipmentSlotIDs.Foot, out ArmorData randomBoots, price, GetMinPrice(price)))
-                OutwardGameSettings.LogMessage($"EnemyEquipmentManager@SetRandomEquipmentForPrice failed to retrieve foot! Total armors: {armors.Count}");
             else
+                LogArmorSelectionFailure(nameof(SetRandomEquipmentForPrice), "chest", options);
+
+            if (GetRandomArmorOfTypeForPrice(EquipmentSlot.EquipmentSlotIDs.Foot, out ArmorData randomBoots, price, GetMinPrice(price), options))
             {
                 template.Template.Boots_ID = randomBoots.ItemId;
                 price = Mathf.Clamp(price - randomBoots.GoldValue, 0, price);
             }
+            else
+                LogArmorSelectionFailure(nameof(SetRandomEquipmentForPrice), "foot", options);
 
             return price;
         }
 
-        public void SetRandomEquipmentForSamePrice(EnemyTemplate template, int price = 0)
+        public void SetRandomEquipmentForSamePrice(EnemyTemplate template, int price = 0, EquipmentSelectionOptions options = null)
         {
-            if (!GetRandomArmorOfTypeForPrice(EquipmentSlot.EquipmentSlotIDs.Helmet, out ArmorData randomHelmet, price))
-                OutwardGameSettings.LogMessage($"EnemyEquipmentManager@SetRandomEquipmentForSamePrice failed to retrieve helmet! Total armors: {armors.Count}");
+            if (GetRandomArmorOfTypeForPrice(EquipmentSlot.EquipmentSlotIDs.Helmet, out ArmorData randomHelmet, price, minPrice: -1, options: options))
+                template.Template.Helmet_ID = randomHelmet.ItemId;
+            else
+                LogArmorSelectionFailure(nameof(SetRandomEquipmentForSamePrice), "helmet", options);
 
-            if (!GetRandomArmorOfTypeForPrice(EquipmentSlot.EquipmentSlotIDs.Chest, out ArmorData randomChest, price))
-                OutwardGameSettings.LogMessage($"EnemyEquipmentManager@SetRandomEquipmentForSamePrice failed to retrieve chest! Total armors: {armors.Count}");
+            if (GetRandomArmorOfTypeForPrice(EquipmentSlot.EquipmentSlotIDs.Chest, out ArmorData randomChest, price, minPrice: -1, options: options))
+                template.Template.Chest_ID = randomChest.ItemId;
+            else
+                LogArmorSelectionFailure(nameof(SetRandomEquipmentForSamePrice), "chest", options);
 
-            if (!GetRandomArmorOfTypeForPrice(EquipmentSlot.EquipmentSlotIDs.Foot, out ArmorData randomBoots, price))
-                OutwardGameSettings.LogMessage($"EnemyEquipmentManager@SetRandomEquipmentForSamePrice failed to retrieve foot! Total armors: {armors.Count}");
-
-            template.Template.Helmet_ID = randomHelmet.ItemId;
-            template.Template.Chest_ID = randomChest.ItemId;
-            template.Template.Boots_ID = randomBoots.ItemId;
+            if (GetRandomArmorOfTypeForPrice(EquipmentSlot.EquipmentSlotIDs.Foot, out ArmorData randomBoots, price, minPrice: -1, options: options))
+                template.Template.Boots_ID = randomBoots.ItemId;
+            else
+                LogArmorSelectionFailure(nameof(SetRandomEquipmentForSamePrice), "foot", options);
         }
 
         public void SetRandomBag(EnemyTemplate template)
@@ -568,62 +572,85 @@ namespace OutwardGameSettings.Managers
             return true;
         }
 
-        public bool GetRandomArmorOfType(EquipmentSlot.EquipmentSlotIDs equipmentType, out ArmorData armor)
+        public bool GetRandomArmorOfType(EquipmentSlot.EquipmentSlotIDs equipmentType, out ArmorData armor, EquipmentSelectionOptions options = null)
         {
+            armor = new ArmorData();
+
             if (!armors.TryGetValue(equipmentType, out List<ArmorData> armorData))
-            {
-                armor = new ArmorData();
                 return false;
+
+            return TrySelectArmor(armorData, options, null, null, out armor);
+        }
+
+        public bool GetRandomArmorOfTypeForPrice(EquipmentSlot.EquipmentSlotIDs equipmentType, out ArmorData armor, int price = 0, int minPrice = -1, EquipmentSelectionOptions options = null)
+        {
+            armor = new ArmorData();
+
+            if (!armors.TryGetValue(equipmentType, out List<ArmorData> armorData))
+                return false;
+
+            int maxPrice = price + priceError;
+            if (minPrice == -1)
+                minPrice = price - priceError;
+
+            return TrySelectArmor(armorData, options, minPrice, maxPrice, out armor);
+        }
+
+        /// <summary>
+        /// Selects once from a finite candidate list. The bounded candidate set replaces rerolling,
+        /// so exclusions and price filters cannot produce an endless loop.
+        /// </summary>
+        private bool TrySelectArmor(
+            List<ArmorData> source,
+            EquipmentSelectionOptions options,
+            int? minPrice,
+            int? maxPrice,
+            out ArmorData armor)
+        {
+            armor = new ArmorData();
+
+            if (source == null || source.Count < 1)
+                return false;
+
+            List<ArmorData> allowed = source
+                .Where(data => data.ItemId > 0 && (options == null || !options.IsExcluded(data.ItemId)))
+                .ToList();
+
+            if (allowed.Count < 1)
+                return false;
+
+            if (!minPrice.HasValue && !maxPrice.HasValue)
+            {
+                armor = allowed[UnityEngine.Random.Range(0, allowed.Count)];
+                return true;
             }
 
-            if(armorData.Count < 1)
+            int lowerBound = minPrice ?? int.MinValue;
+            int upperBound = maxPrice ?? int.MaxValue;
+
+            List<ArmorData> candidates = allowed
+                .Where(data => data.GoldValue > lowerBound && data.GoldValue < upperBound)
+                .ToList();
+
+            if (candidates.Count < 1 && options != null && options.FallbackToCheapest)
             {
-                armor = new ArmorData();
-                return false;
+                int cheapest = allowed.Min(data => data.GoldValue);
+                candidates = allowed
+                    .Where(data => data.GoldValue <= cheapest + priceError)
+                    .ToList();
             }
 
-            int randomArmorNumber = UnityEngine.Random.Range(0, armorData.Count);
+            if (candidates.Count < 1)
+                return false;
 
-            armor = armorData[randomArmorNumber];
+            armor = candidates[UnityEngine.Random.Range(0, candidates.Count)];
             return true;
         }
 
-        public bool GetRandomArmorOfTypeForPrice(EquipmentSlot.EquipmentSlotIDs equipmentType, out ArmorData armor, int price = 0, int minPrice = -1)
+        private void LogArmorSelectionFailure(string methodName, string slotName, EquipmentSelectionOptions options)
         {
-            if (!armors.TryGetValue(equipmentType, out List<ArmorData> armorData))
-            {
-                armor = new ArmorData();
-                return false;
-            }
-
-            if(armorData.Count < 1)
-            {
-                armor = new ArmorData();
-                return false;
-            }
-
-            List<ArmorData> fitArmor = new List<ArmorData>();
-            int maxPrice = price + priceError;
-
-            if(minPrice == -1)
-                minPrice = price - priceError;
-
-            foreach(ArmorData currentArmor in armorData)
-            {
-                if(currentArmor.GoldValue < maxPrice && currentArmor.GoldValue > minPrice)
-                    fitArmor.Add(currentArmor);
-            }
-
-            if(armorData.Count < 1)
-            {
-                armor = new ArmorData();
-                return false;
-            }
-
-            int randomArmor = UnityEngine.Random.Range(0, fitArmor.Count);
-
-            armor = fitArmor[randomArmor];
-            return true;
+            int excludedCount = options?.ExcludedItemIds?.Count ?? 0;
+            OutwardGameSettings.LogMessage($"{nameof(EnemyEquipmentManager)}@{methodName} failed to retrieve {slotName}! Total armors: {armors.Count}, excluded: {excludedCount}");
         }
 
         public int GetMinPrice(int price)

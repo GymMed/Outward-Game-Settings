@@ -6,6 +6,9 @@ namespace OutwardGameSettings.Serializable
     [Serializable]
     public class EnemySpawnRecord
     {
+        public const int CurrentSaveVersion = 1;
+
+        public int SaveVersion = CurrentSaveVersion;
         public string SpawnedCharacterUID;
         public string SceneName;
         public string WaveType;

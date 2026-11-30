@@ -36,15 +36,8 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
             return dummy;
         }
 
-        public override EnemyTemplate RespawnFromRecord(EnemySpawnRecord record)
-        {
-            if (record == null)
-                return null;
-
-            var dummy = GetTroglodyteTemplate(record.SpawnName, new Vector3(record.PosX, record.PosY, record.PosZ), record.SpawnedCharacterUID);
-            dummy.SpawnRestored(record);
-            return dummy;
-        }
+        protected override EnemyTemplate CreateTemplate(string name, Vector3 position, string characterUid)
+            => GetTroglodyteTemplate(name, position, characterUid);
 
         public TroglodyteTemplate GetTroglodyteTemplate(string name, Vector3 location, string characterUid = null)
         {

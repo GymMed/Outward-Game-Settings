@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 
 namespace OutwardGameSettings.Utility.Enemies.Waves
 {
-    public class AnyWeaponWave: EnemiesWave
+    public abstract class AnyWeaponWave: EnemiesWave
     {
         public List<Weapon.WeaponType> WeaponTypes = new();
     }

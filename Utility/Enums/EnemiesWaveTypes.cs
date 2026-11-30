@@ -55,6 +55,37 @@ namespace OutwardGameSettings.Utility.Enums
             return wave;
         }
 
+        /// <summary>
+        /// Normalizes serialized wave names. Debug-only specialized waves are mapped back to their
+        /// base wave when the current build does not contain that enum value.
+        /// </summary>
+        public static bool TryNormalizeWaveTypeName(string waveTypeName, out string normalizedWaveTypeName)
+        {
+            normalizedWaveTypeName = waveTypeName ?? string.Empty;
+
+            if (string.IsNullOrWhiteSpace(normalizedWaveTypeName))
+                return false;
+
+            if (Enum.TryParse(normalizedWaveTypeName, true, out EnemiesWaveTypes _))
+                return true;
+
+            if (normalizedWaveTypeName.IndexOf("GunnerBandits", StringComparison.OrdinalIgnoreCase) >= 0
+                || normalizedWaveTypeName.IndexOf("ArcherBandits", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                normalizedWaveTypeName = EnemiesWaveTypes.Bandits.ToString();
+                return true;
+            }
+
+            if (normalizedWaveTypeName.IndexOf("GunnerSkeletons", StringComparison.OrdinalIgnoreCase) >= 0
+                || normalizedWaveTypeName.IndexOf("ArcherSkeletons", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                normalizedWaveTypeName = EnemiesWaveTypes.Skeletons.ToString();
+                return true;
+            }
+
+            return false;
+        }
+
         public static EnemiesWave CreateSpecializedWave(EnemiesWaveTypes specializedWaveType, EnemiesWaveTypes baseWaveType, Weapon.WeaponType weaponType)
         {
             AnyWeaponWave wave = null;

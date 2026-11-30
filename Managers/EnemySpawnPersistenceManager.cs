@@ -97,6 +97,7 @@ namespace OutwardGameSettings.Managers
                 record.EquipmentPrice = Mathf.Max(0, equipmentPrice);
                 record.ScaleByPartyWealth = scaleByPartyWealth;
                 record.IsDead = IsCharacterDead(character);
+                EnemySpawnRecordNormalizer.Normalize(record);
 
                 BindDeathHandler(character);
                 MarkSceneDirty(sceneName);
@@ -325,10 +326,12 @@ namespace OutwardGameSettings.Managers
             {
                 EnsureLegacyMigration(characterUid);
                 EnemySpawnSaveData data = DataSerializer.Instance.LoadCharacterEnemySpawnsForScene(characterUid, sceneName);
-                MergeSceneRecordsFromDisk(sceneName, data);
+                bool normalized = MergeSceneRecordsFromDisk(sceneName, data);
                 _loadedSceneNames.Add(sceneName);
+                if (normalized)
+                    SaveSceneForCharacter(characterUid, sceneName);
 #if DEBUG
-                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@EnsureSceneLoaded uid='{characterUid}' scene='{sceneName}' recordsInMemory={CountRecordsForScene(sceneName)}");
+                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@EnsureSceneLoaded uid='{characterUid}' scene='{sceneName}' recordsInMemory={CountRecordsForScene(sceneName)} normalized={normalized}");
 #endif
             }
             catch (Exception ex)
@@ -372,7 +375,9 @@ namespace OutwardGameSettings.Managers
                         byScene[sceneName] = list;
                     }
 
-                    list.Add(CloneRecord(record));
+                    EnemySpawnRecord clone = CloneRecord(record);
+                    EnemySpawnRecordNormalizer.Normalize(clone);
+                    list.Add(clone);
                 }
 
                 bool allSaved = true;
@@ -404,10 +409,12 @@ namespace OutwardGameSettings.Managers
             }
         }
 
-        private void MergeSceneRecordsFromDisk(string sceneName, EnemySpawnSaveData data)
+        private bool MergeSceneRecordsFromDisk(string sceneName, EnemySpawnSaveData data)
         {
             if (string.IsNullOrEmpty(sceneName) || data?.Records == null)
-                return;
+                return false;
+
+            bool normalized = false;
 
             List<string> toRemove = _recordsByUid.Values
                 .Where(r => r != null && string.Equals(r.SceneName, sceneName, StringComparison.OrdinalIgnoreCase))
@@ -430,8 +437,12 @@ namespace OutwardGameSettings.Managers
 
                     EnemySpawnRecord clone = CloneRecord(diskRecord);
                     if (string.IsNullOrEmpty(clone.SceneName))
+                    {
                         clone.SceneName = sceneName;
+                        normalized = true;
+                    }
 
+                    normalized |= EnemySpawnRecordNormalizer.Normalize(clone);
                     _recordsByUid[clone.SpawnedCharacterUID] = clone;
                 }
                 catch (Exception ex)
@@ -443,6 +454,8 @@ namespace OutwardGameSettings.Managers
 #endif
                 }
             }
+
+            return normalized;
         }
 
         private void BeginPeriodicSave()
@@ -1012,6 +1025,11 @@ namespace OutwardGameSettings.Managers
                     .Where(r => r != null && !r.IsDead && string.Equals(r.SceneName, sceneName, StringComparison.OrdinalIgnoreCase))
                     .Select(CloneRecord)
                     .Where(r => r != null && !string.IsNullOrEmpty(r.SpawnedCharacterUID))
+                    .Select(r =>
+                    {
+                        EnemySpawnRecordNormalizer.Normalize(r);
+                        return r;
+                    })
                     .ToList();
 
                 EnemySpawnSaveData data = new EnemySpawnSaveData { Records = sceneRecords };
@@ -1111,20 +1129,11 @@ namespace OutwardGameSettings.Managers
 
             try
             {
-                if (!Enum.TryParse(waveTypeName, true, out EnemiesWaveTypes waveType))
-                {
-                    // Specialized wave types are DEBUG-only. Saves made in a Debug build must
-                    // still restore in Release, so map them back to their base wave and rely on
-                    // the persisted AI type/equipment for the specialized behavior.
-                    if (waveTypeName.IndexOf("GunnerBandits", StringComparison.OrdinalIgnoreCase) >= 0
-                        || waveTypeName.IndexOf("ArcherBandits", StringComparison.OrdinalIgnoreCase) >= 0)
-                        waveType = EnemiesWaveTypes.Bandits;
-                    else if (waveTypeName.IndexOf("GunnerSkeletons", StringComparison.OrdinalIgnoreCase) >= 0
-                        || waveTypeName.IndexOf("ArcherSkeletons", StringComparison.OrdinalIgnoreCase) >= 0)
-                        waveType = EnemiesWaveTypes.Skeletons;
-                    else
-                        return false;
-                }
+                if (!EnemiesWaveTypesHelper.TryNormalizeWaveTypeName(waveTypeName, out string normalizedWaveType))
+                    return false;
+
+                if (!Enum.TryParse(normalizedWaveType, true, out EnemiesWaveTypes waveType))
+                    return false;
 
                 return EnemiesWaveTypesHelper.EnemiesWaves.TryGetValue(waveType, out wave) && wave != null;
             }
@@ -1166,6 +1175,7 @@ namespace OutwardGameSettings.Managers
 
             return new EnemySpawnRecord
             {
+                SaveVersion = source.SaveVersion,
                 SpawnedCharacterUID = source.SpawnedCharacterUID,
                 SceneName = source.SceneName,
                 WaveType = source.WaveType,

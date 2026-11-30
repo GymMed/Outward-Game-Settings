@@ -14,7 +14,7 @@ using UnityEngine;
 
 namespace OutwardGameSettings.Utility.Enemies.Waves
 {
-    public class EnemiesWave
+    public abstract class EnemiesWave
     {
         private List<EnemyTemplate> enemies = new();
 
@@ -184,20 +184,22 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
             return new EnemyTemplate();
         }
 
+        /// <summary>
+        /// Single restore entry point. Derived waves only provide their template factory; virtual
+        /// dispatch guarantees that the derived CreateTemplate implementation is used.
+        /// </summary>
         public virtual EnemyTemplate RespawnFromRecord(EnemySpawnRecord record)
         {
             if (record == null)
                 return null;
 
             Vector3 position = new Vector3(record.PosX, record.PosY, record.PosZ);
-            if (record.ScaleByPartyWealth)
-            {
-                EnemyTemplate enemy = AddEnemy(record.SpawnName, position, out _, record.EquipmentPrice, record.SpawnedCharacterUID);
-                return enemy;
-            }
-
-            return AddEnemy(record.SpawnName, position, record.SpawnedCharacterUID);
+            EnemyTemplate template = CreateTemplate(record.SpawnName, position, record.SpawnedCharacterUID);
+            template.SpawnRestored(record);
+            return template;
         }
+
+        protected abstract EnemyTemplate CreateTemplate(string name, Vector3 position, string characterUid);
 
         protected void RegisterSpawn(EnemyTemplate enemy, Vector3 position, int equipmentPrice, bool scaleByPartyWealth)
         {

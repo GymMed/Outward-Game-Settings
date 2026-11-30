@@ -1,4 +1,6 @@
 using OutwardGameSettings.Managers;
+using OutwardGameSettings.Serializable;
+using OutwardGameSettings.Utility.Enemies.Data;
 using OutwardGameSettings.Utility.Enemies.Visuals;
 using OutwardGameSettings.Utility.Enums;
 using SideLoader;
@@ -10,6 +12,14 @@ namespace OutwardGameSettings.Utility.Enemies
     public class BanditTemplate : AnyWeaponEnemyTemplate
     {
         public int backPackChance = 20;
+
+        /// <summary>
+        /// Bandits must never receive the Troglodyte-only cosmetic armors. If no armor matches the
+        /// budget, the cheapest allowed armor is used instead of retrying forever.
+        /// </summary>
+        private static EquipmentSelectionOptions BanditArmorOptions => EquipmentSelectionOptions
+            .Excluding(TroglodyteArmorCatalog.ReservedArmorIds)
+            .UseCheapestFallback();
 
         public void SpawnBandit(List<Weapon.WeaponType> types, bool hasSkills = true, string characterUid = null)
         {
@@ -39,7 +49,7 @@ namespace OutwardGameSettings.Utility.Enemies
         {
             try
             {
-                int unusedMoney = EnemyEquipmentManager.Instance.SetRandomEquipmentForPrice(this, forPrice);
+                int unusedMoney = EnemyEquipmentManager.Instance.SetRandomEquipmentForPrice(this, forPrice, BanditArmorOptions);
 
                 if (hasSkills)
                 {
@@ -66,7 +76,7 @@ namespace OutwardGameSettings.Utility.Enemies
         {
             try
             {
-                EnemyEquipmentManager.Instance.SetRandomEquipment(this);
+                EnemyEquipmentManager.Instance.SetRandomEquipment(this, BanditArmorOptions);
 
                 if (hasSkills)
                 {
@@ -139,7 +149,7 @@ namespace OutwardGameSettings.Utility.Enemies
                 Template.Boots_ID == null
                 )
             {
-                EnemyEquipmentManager.Instance.SetRandomEquipmentForPrice(this, forPriceAmount);
+                EnemyEquipmentManager.Instance.SetRandomEquipmentForPrice(this, forPriceAmount, BanditArmorOptions);
             }
 
             if(Template.Backpack_ID == null)
@@ -153,5 +163,80 @@ namespace OutwardGameSettings.Utility.Enemies
                 }
             }
         }
+
+        /// <summary>
+        /// Legacy saves can contain Troglodyte-only cosmetic armor IDs on bandits. Repair those
+        /// entries before spawn so the template and the runtime state sync use the same allowed armor.
+        /// </summary>
+        protected override void ApplyRestoreEquipment(EnemySpawnRecord record)
+        {
+            SanitizeReservedArmorEntries(record);
+            base.ApplyRestoreEquipment(record);
+        }
+
+        protected override void ApplyRestoreEquipmentSlot(int slotId, int itemId)
+        {
+            if (itemId <= 0 || Template == null || !TroglodyteArmorCatalog.IsReservedArmor(itemId))
+            {
+                base.ApplyRestoreEquipmentSlot(slotId, itemId);
+                return;
+            }
+
+            if (TryGetAllowedArmorReplacement(slotId, out int replacementId))
+                base.ApplyRestoreEquipmentSlot(slotId, replacementId);
+        }
+
+        private static void SanitizeReservedArmorEntries(EnemySpawnRecord record)
+        {
+            if (record?.EquippedItems == null)
+                return;
+
+            foreach (EnemySpawnEquipmentEntry entry in record.EquippedItems)
+            {
+                if (entry == null || !TroglodyteArmorCatalog.IsReservedArmor(entry.ItemId))
+                    continue;
+
+                int originalId = entry.ItemId;
+                if (TryGetAllowedArmorReplacement(entry.SlotId, out int replacementId))
+                {
+#if DEBUG
+                    OutwardGameSettings.LogMessage($"BanditTemplate@SanitizeReservedArmorEntries replaced uid='{record.SpawnedCharacterUID}' slot={entry.SlotId} itemId={originalId} with={replacementId}");
+#endif
+                    entry.ItemId = replacementId;
+                }
+                else
+                {
+#if DEBUG
+                    OutwardGameSettings.LogMessage($"BanditTemplate@SanitizeReservedArmorEntries dropped uid='{record.SpawnedCharacterUID}' slot={entry.SlotId} itemId={originalId}");
+#endif
+                    entry.ItemId = 0;
+                }
+            }
+        }
+
+        private static bool TryGetAllowedArmorReplacement(int slotId, out int replacementId)
+        {
+            replacementId = 0;
+
+            EquipmentSlot.EquipmentSlotIDs slot = (EquipmentSlot.EquipmentSlotIDs)slotId;
+            if (!IsBanditArmorSlot(slot))
+                return false;
+
+            if (!EnemyEquipmentManager.Instance.GetRandomArmorOfType(slot, out ArmorData replacement, BanditArmorOptions))
+            {
+#if DEBUG
+                OutwardGameSettings.LogMessage($"BanditTemplate@TryGetAllowedArmorReplacement no allowed armor slot={slot}");
+#endif
+                return false;
+            }
+
+            replacementId = replacement.ItemId;
+            return true;
+        }
+
+        private static bool IsBanditArmorSlot(EquipmentSlot.EquipmentSlotIDs slot)
+            => slot == EquipmentSlot.EquipmentSlotIDs.Helmet
+                || slot == EquipmentSlot.EquipmentSlotIDs.Chest
+                || slot == EquipmentSlot.EquipmentSlotIDs.Foot;
     }
 }

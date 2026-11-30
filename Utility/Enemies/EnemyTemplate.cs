@@ -84,7 +84,7 @@ namespace OutwardGameSettings.Utility.Enemies
             SkillsIds.Clear();
         }
 
-        public virtual void SpawnRestored(EnemySpawnRecord record)
+        public void SpawnRestored(EnemySpawnRecord record)
         {
             if (record == null)
                 return;
