@@ -6,6 +6,7 @@ using OutwardGameSettings.Utility.Enums;
 using OutwardGameSettings.Utility.Enemies.Fixers;
 using OutwardGameSettings.Utility.Enemies.Restore;
 using OutwardGameSettings.Utility.Enemies.Restore.Gates;
+using OutwardGameSettings.Utility.Enemies.Restore.Policies;
 using OutwardGameSettings.Utility.Enemies.Restore.Models;
 using OutwardGameSettings.Utility.Enemies.Restore.Contracts;
 using OutwardGameSettings.Utility.Logging;
@@ -299,26 +300,34 @@ namespace OutwardGameSettings.Utility.Enemies
             if (record?.EquippedItems == null || Template == null)
                 return;
 
-            // Template fields are authoritative for mapped slots during spawn. Runtime fallback handles unmapped slots.
-            Template.Weapon_ID = null;
-            Template.Shield_ID = null;
-            Template.Helmet_ID = null;
-            Template.Chest_ID = null;
-            Template.Boots_ID = null;
-            Template.Backpack_ID = null;
-
-            for (int i = 0; i < record.EquippedItems.Count; i++)
+            // MERGE, don't strip. Snapshot preconfigured SL_Character equipment; do NOT reset
+            // Weapon_ID/Shield_ID/Helmet_ID/Chest_ID/Boots_ID/Backpack_ID to null. Saved entries
+            // are applied only for slots that pass the gate; untouched fields keep original model.
+            // (Checked 'complex' first-published EnemyTemplate: no nulling there.) Roll back on error.
+            var snapshot = EquipmentTemplateSnapshot.Capture(Template);
+            try
             {
-                EnemySpawnEquipmentEntry entry = record.EquippedItems[i];
-                if (entry == null || entry.ItemId <= 0)
-                    continue;
+                for (int i = 0; i < record.EquippedItems.Count; i++)
+                {
+                    EnemySpawnEquipmentEntry entry = record.EquippedItems[i];
+                    if (entry == null || entry.ItemId <= 0)
+                        continue;
 
-                ApplyRestoreEquipmentSlot(entry.SlotId, entry.ItemId);
+                    ApplyRestoreEquipmentSlot(entry.SlotId, entry.ItemId);
+                }
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, "ApplyRestoreEquipment failed; restoring template snapshot");
+                snapshot.Restore(Template);
             }
         }
 
         /// <summary>Equipment restoration gate (DIP, OCP).</summary>
         public IEquipmentRestoreGate EquipmentRestoreGate { get; set; } = new EquipmentRestoreGate();
+
+        /// <summary>Armor selection policy (DIP, OCP). Default no exclusions; BanditTemplate overrides.</summary>
+        public virtual IArmorSelectionPolicy ArmorSelectionPolicy => NullArmorPolicy.Instance;
 
         protected virtual void ApplyRestoreEquipmentSlot(int slotId, int itemId)
         {

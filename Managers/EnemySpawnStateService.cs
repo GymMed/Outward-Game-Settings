@@ -507,23 +507,13 @@ namespace OutwardGameSettings.Managers
 
                     if (!desiredBySlot.ContainsKey(slotKey))
                     {
-                        if (slot.HasItemEquipped && !IsTemplateMappedEquipmentSlot(slotId))
-                        {
-#if DEBUG
-                            OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplyEquipmentCoroutine unequip undesired unmapped uid='{character.UID}' slot='{slotId}' current={slot.EquippedItemID}");
-#endif
-                            UnequipAndDestroy(slot);
-                        }
+                        // Do NOT strip original template/unmapped equipment. Only reconcile slots
+                        // that have a validated saved replacement. Preserve original model.
                         continue;
                     }
 
-                    if (slot.HasItemEquipped)
-                    {
-#if DEBUG
-                        OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplyEquipmentCoroutine unequip uid='{character.UID}' slot='{slotId}' current={slot.EquippedItemID} desired={desiredItemId}");
-#endif
-                        UnequipAndDestroy(slot);
-                    }
+                    // Do not unequip/destroy here. TryEquipItem unequips only a slot once a
+                    // validated replacement exists, and preserves original on failure.
                 }
                 catch (Exception ex)
                 {
@@ -824,36 +814,22 @@ namespace OutwardGameSettings.Managers
             public string Reason = "not-run";
         }
 
-        private static void UnequipAndDestroy(EquipmentSlot slot)
+        /// <summary>
+        /// Unequip only; does NOT destroy original equipment/model. Callers must only call after a
+        /// validated replacement is ready, and restore original on failure.
+        /// </summary>
+        private static void UnequipOnly(EquipmentSlot slot)
         {
             try
             {
                 if (slot == null || !slot.HasItemEquipped)
                     return;
 
-                Equipment equipped = slot.EquippedItem;
-                string uid = equipped?.UID;
-                try
-                {
-                    slot.Unequip();
-                }
-                catch (Exception ex)
-                {
-                    LogService.LogException(ex, "guarded");
-#if DEBUG
-                    OutwardGameSettings.LogMessage($"EnemySpawnStateService@UnequipAndDestroy failed unequip slot {slot.SlotType}: {ex.Message}");
-#endif
-                }
-
-                if (!string.IsNullOrEmpty(uid))
-                    SafeDestroyItemUid(uid);
+                slot.Unequip();
             }
             catch (Exception ex)
             {
-                OutwardGameSettings.LogMessage($"EnemySpawnStateService@UnequipAndDestroy failed: {ex.Message}");
-#if DEBUG
-                OutwardGameSettings.LogMessage(ex.ToString());
-#endif
+                LogService.LogException(ex, "UnequipOnly failed");
             }
         }
 
@@ -935,9 +911,9 @@ namespace OutwardGameSettings.Managers
                 if (targetSlot.HasItemEquipped && targetSlot.EquippedItemID != itemId)
                 {
 #if DEBUG
-                    OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem UnequipAndDestroy uid='{character.UID}' slot={slotId} current={targetSlot.EquippedItemID} desired={itemId}");
+                    OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem UnequipOnly uid='{character.UID}' slot={slotId} current={targetSlot.EquippedItemID} desired={itemId}");
 #endif
-                    UnequipAndDestroy(targetSlot);
+                    UnequipOnly(targetSlot);
                 }
 
                 if (!targetSlot.HasItemEquipped)

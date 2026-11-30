@@ -2,6 +2,7 @@ using OutwardGameSettings.Managers;
 using OutwardGameSettings.Serializable;
 using OutwardGameSettings.Utility.Enemies.Data;
 using OutwardGameSettings.Utility.Enemies.Visuals;
+using OutwardGameSettings.Utility.Enemies.Restore.Policies;
 using OutwardGameSettings.Utility.Enums;
 using SideLoader;
 using System;
@@ -17,9 +18,11 @@ namespace OutwardGameSettings.Utility.Enemies
         /// Bandits must never receive the Troglodyte-only cosmetic armors. If no armor matches the
         /// budget, the cheapest allowed armor is used instead of retrying forever.
         /// </summary>
-        private static EquipmentSelectionOptions BanditArmorOptions => EquipmentSelectionOptions
-            .Excluding(TroglodyteArmorCatalog.ReservedArmorIds)
-            .UseCheapestFallback();
+        private static EquipmentSelectionOptions BanditArmorOptions => BanditArmorPolicy.Instance.SelectionOptions;
+
+        /// <summary>Bandit armor policy (DIP, OCP). Never Troglodyte-only armor.</summary>
+        public override IArmorSelectionPolicy ArmorSelectionPolicy
+            => BanditArmorPolicy.Instance;
 
         public void SpawnBandit(List<Weapon.WeaponType> types, bool hasSkills = true, string characterUid = null)
         {
@@ -176,14 +179,19 @@ namespace OutwardGameSettings.Utility.Enemies
 
         protected override void ApplyRestoreEquipmentSlot(int slotId, int itemId)
         {
-            if (itemId <= 0 || Template == null || !TroglodyteArmorCatalog.IsReservedArmor(itemId))
+            if (itemId <= 0 || Template == null)
+                return;
+
+            // Shared policy (DIP): reserved Troglodyte armor on a bandit is disallowed.
+            if (ArmorSelectionPolicy.IsAllowed(itemId))
             {
                 base.ApplyRestoreEquipmentSlot(slotId, itemId);
                 return;
             }
 
-            if (TryGetAllowedArmorReplacement(slotId, out int replacementId))
+            if (ArmorSelectionPolicy.TryReplace(itemId, slotId, out int replacementId))
                 base.ApplyRestoreEquipmentSlot(slotId, replacementId);
+            // cannot restore disallowed armor; do NOT clear existing field / destroy original model.
         }
 
         private static void SanitizeReservedArmorEntries(EnemySpawnRecord record)
@@ -193,11 +201,11 @@ namespace OutwardGameSettings.Utility.Enemies
 
             foreach (EnemySpawnEquipmentEntry entry in record.EquippedItems)
             {
-                if (entry == null || !TroglodyteArmorCatalog.IsReservedArmor(entry.ItemId))
+                if (entry == null || !BanditArmorPolicy.Instance.IsAllowed(entry.ItemId))
                     continue;
 
                 int originalId = entry.ItemId;
-                if (TryGetAllowedArmorReplacement(entry.SlotId, out int replacementId))
+                if (BanditArmorPolicy.Instance.TryReplace(entry.ItemId, entry.SlotId, out int replacementId))
                 {
 #if DEBUG
                     OutwardGameSettings.LogMessage($"BanditTemplate@SanitizeReservedArmorEntries replaced uid='{record.SpawnedCharacterUID}' slot={entry.SlotId} itemId={originalId} with={replacementId}");
