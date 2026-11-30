@@ -1,4 +1,5 @@
 using BepInEx.Bootstrap;
+using OutwardGameSettings.Utility.Logging;
 using UnityEngine;
 
 namespace OutwardGameSettings.Utility.Enemies.Fixers
@@ -38,8 +39,9 @@ namespace OutwardGameSettings.Utility.Enemies.Fixers
                 {
                     _sepInstalled = Chainloader.PluginInfos.ContainsKey(SepGuid);
                 }
-                catch
+                catch (System.Exception ex)
                 {
+                    LogService.LogException(ex, "IsSepInstalled probe failed");
                     _sepInstalled = false;
                 }
 
@@ -59,9 +61,10 @@ namespace OutwardGameSettings.Utility.Enemies.Fixers
                     if (character.GetComponent(SepCharacterComponentNames[i]) != null)
                         return true;
                 }
-                catch
+                catch (System.Exception ex)
                 {
-                    // Component-name lookup must never break the host mod.
+                    // Component-name lookup must never break the host mod; report, don't swallow.
+                    LogService.LogException(ex, "HasSepCharacterFixers component lookup failed");
                 }
             }
 
@@ -91,9 +94,10 @@ namespace OutwardGameSettings.Utility.Enemies.Fixers
             {
                 return character.GetComponent(componentName) != null;
             }
-            catch
+            catch (System.Exception ex)
             {
-                // Component-name lookup must never break the host mod.
+                // Component-name lookup must never break the host mod; report, don't swallow.
+                LogService.LogException(ex, "HasComponentByName lookup failed");
                 return false;
             }
         }
@@ -112,9 +116,10 @@ namespace OutwardGameSettings.Utility.Enemies.Fixers
                     if (character.GetComponent(SepCharacterComponentNames[i]) != null)
                         found.Add(SepCharacterComponentNames[i]);
                 }
-                catch
+                catch (System.Exception ex)
                 {
-                    // Component-name lookup must never break the host mod.
+                    // Component-name lookup must never break the host mod; report, don't swallow.
+                    LogService.LogException(ex, "HasSepCharacterFixers component lookup failed");
                 }
             }
 

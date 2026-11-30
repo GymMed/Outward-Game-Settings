@@ -9,7 +9,6 @@ namespace OutwardGameSettings.Managers
         public const string ConfigDirectoryName = "Game_Settings";
         public const string EventsFileName = "Events.xml";
         public const string SeasonsFileName = "Seasons.xml";
-        public const string EnemySpawnsFileName = "EnemySpawns.xml";
         public const string EnemySpawnsDirectoryName = "EnemySpawns";
         public static readonly string ConfigPath = Path.Combine(OutwardModsCommunicator.Managers.PathsManager.ConfigPath, ConfigDirectoryName);
         public static readonly string SavesPath = Path.Combine(ConfigPath, "Saves");
@@ -49,11 +48,6 @@ namespace OutwardGameSettings.Managers
                 safeSceneName = "_unknown";
 
             return Path.Combine(GetCharacterEnemySpawnsDirectory(characterUID), safeSceneName + ".xml");
-        }
-
-        public static string GetLegacyCharacterEnemySpawnsFilePath(string characterUID)
-        {
-            return GetCharacterFilePath(characterUID, EnemySpawnsFileName);
         }
 
         public static string SanitizeFileName(string name)

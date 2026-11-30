@@ -1,5 +1,11 @@
+using OutwardGameSettings.BepInEx.Configs;
 using OutwardGameSettings.Serializable;
 using OutwardGameSettings.Utility.Enemies.Fixers;
+using OutwardGameSettings.Utility.Enemies.Restore;
+using OutwardGameSettings.Utility.Enemies.Restore.Gates;
+using OutwardGameSettings.Utility.Enemies.Restore.Models;
+using OutwardGameSettings.Utility.Enemies.Restore.Contracts;
+using OutwardGameSettings.Utility.Logging;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -28,8 +34,9 @@ namespace OutwardGameSettings.Managers
 
                 return true;
             }
-            catch
+            catch (Exception ex)
             {
+                LogService.LogException(ex, "IsCharacterReady probe failed");
                 return false;
             }
         }
@@ -46,12 +53,12 @@ namespace OutwardGameSettings.Managers
                 CaptureEquipment(record, character);
                 CaptureSkills(record, character);
 #if DEBUG
-                OutwardGameSettings.LogMessage($"EnemySpawnStateService@Capture uid='{character.UID}' scene='{record.SceneName}' hp={record.CurrentHealth:F1}/{record.MaxHealth:F1} eq={record.EquippedItems?.Count ?? 0} skills={record.LearnedSkillItemIds?.Count ?? 0} scale={record.ScaleX:F2},{record.ScaleY:F2},{record.ScaleZ:F2}");
+                OutwardGameSettings.LogMessage($"EnemySpawnStateService@Capture uid='{character.UID}' scene='<unspecified>' hp={record.CurrentHealth:F1}/{record.MaxHealth:F1} eq={record.EquippedItems?.Count ?? 0} skills={record.LearnedSkillItemIds?.Count ?? 0} scale={record.ScaleX:F2},{record.ScaleY:F2},{record.ScaleZ:F2}");
 #endif
             }
             catch (Exception ex)
             {
-                OutwardGameSettings.LogMessage($"EnemySpawnStateService@Capture failed uid='{character?.UID}' scene='{record?.SceneName}': {ex.Message}");
+                OutwardGameSettings.LogMessage($"EnemySpawnStateService@Capture failed uid='{character?.UID}' scene='<unspecified>': {ex.Message}");
 #if DEBUG
                 OutwardGameSettings.LogMessage(ex.ToString());
 #endif
@@ -73,7 +80,7 @@ namespace OutwardGameSettings.Managers
                 yield break;
 
 #if DEBUG
-            OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplyCoroutine begin uid='{character.UID}' recordUid='{record.SpawnedCharacterUID}' scene='{record.SceneName}'");
+            OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplyCoroutine begin uid='{character.UID}' recordUid='{record.SpawnedCharacterUID}' scene='<unspecified>'");
 #endif
 
             SafeStep(() => ApplyTransform(record, character), "transform", record, character);
@@ -163,10 +170,6 @@ namespace OutwardGameSettings.Managers
                 record.ScaleY = scale.y;
                 record.ScaleZ = scale.z;
 
-                string sceneName = SceneManagerHelper.ActiveSceneName;
-                if (!string.IsNullOrEmpty(sceneName))
-                    record.SceneName = sceneName;
-
                 if (!string.IsNullOrEmpty(character.Name))
                     record.SpawnName = character.Name;
             }
@@ -202,7 +205,7 @@ namespace OutwardGameSettings.Managers
 #if DEBUG
                     OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplyTransform teleport failed uid='{character.UID}': {teleportEx.Message}");
 #else
-                    _ = teleportEx;
+                    LogService.LogException(teleportEx, "teleport failed");
 #endif
                     character.transform.SetPositionAndRotation(position, rotation);
                 }
@@ -269,7 +272,7 @@ namespace OutwardGameSettings.Managers
 #if DEBUG
                 OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplyScale failed uid='{character?.UID}': {ex.Message}");
 #else
-                _ = ex;
+                LogService.LogException(ex, "guarded");
 #endif
             }
         }
@@ -335,7 +338,7 @@ namespace OutwardGameSettings.Managers
 #if DEBUG
                         OutwardGameSettings.LogMessage($"EnemySpawnStateService@CaptureEquipment slot failed uid='{character?.UID}' slot='{slotId}': {ex.Message}");
 #else
-                        _ = ex;
+                        LogService.LogException(ex, "guarded");
 #endif
                     }
                 }
@@ -381,7 +384,7 @@ namespace OutwardGameSettings.Managers
 #if DEBUG
                         OutwardGameSettings.LogMessage($"EnemySpawnStateService@CaptureSkills item failed uid='{character?.UID}' index={i}: {ex.Message}");
 #else
-                        _ = ex;
+                        LogService.LogException(ex, "guarded");
 #endif
                     }
                 }
@@ -420,7 +423,7 @@ namespace OutwardGameSettings.Managers
 #if DEBUG
                     OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplyVitals clearBurntHealth failed uid='{character?.UID}': {burntEx.Message}");
 #else
-                    _ = burntEx;
+                    LogService.LogException(burntEx, "clearBurntHealth failed");
 #endif
                 }
 
@@ -577,9 +580,10 @@ namespace OutwardGameSettings.Managers
 
                     desiredBySlot[entry.SlotId] = entry.ItemId;
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // ignore malformed entry
+                    // cannot silently drop; report and skip malformed entry
+                    LogService.LogException(ex, "malformed equipment entry in saved map");
                 }
             }
 
@@ -615,6 +619,14 @@ namespace OutwardGameSettings.Managers
         {
             if (record == null || character?.Inventory?.SkillKnowledge == null || record.LearnedSkillItemIds == null)
                 yield break;
+
+            // Part-2 gate: reading stored EnemySpawns skills can be disabled (e.g. a 3rd-party
+            // mod shipping its own skill-restore workaround). Default true.
+            if (!(EnemySpawnsConfigs.RestoreStoredSkills?.Value ?? true))
+            {
+                LogService.LogInfo($"stored skills restore disabled (RestoreStoredSkills=false); skipping {record.LearnedSkillItemIds.Count} stored skills uid='{record.SpawnedCharacterUID}'");
+                yield break;
+            }
 
             if (!TryClaimRestoreSkillApply(character))
             {
@@ -671,19 +683,24 @@ namespace OutwardGameSettings.Managers
 
                     // Keep the original spawn-time ownership path intact: it parents the generated
                     // skill under SkillKnowledge and wires AICSkillAvailable/AIEUseSkill into the AI.
-                    EnemySkillsManager.Instance.SetSkill(character, skillId);
-                    attached++;
+                    // Gate: cannot attach -> log error + skip (handled inside SetSkill).
+                    SkillAttachResult result = EnemySkillsManager.Instance.SetSkill(character, skillId);
+                    if (result.Attached)
+                    {
+                        attached++;
 #if DEBUG
-                    OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplySkillsCoroutine attached uid='{character.UID}' skillId={skillId}");
+                        OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplySkillsCoroutine attached uid='{character.UID}' skillId={skillId}");
 #endif
+                    }
+                    else
+                    {
+                        failed++;
+                    }
                 }
                 catch (Exception ex)
                 {
                     failed++;
-                    OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplySkillsCoroutine attach failed uid='{character?.UID}' skillId={skillId}: {ex.Message}");
-#if DEBUG
-                    OutwardGameSettings.LogMessage(ex.ToString());
-#endif
+                    LogService.LogException(ex, $"attach failed uid='{character?.UID}' skillId={skillId}");
                 }
 
                 if ((i & 1) == 1)
@@ -790,8 +807,9 @@ namespace OutwardGameSettings.Managers
                 CharacterAI characterAi = character?.GetComponentInChildren<CharacterAI>();
                 return characterAi?.AIStatesRoot;
             }
-            catch
+            catch (Exception ex)
             {
+                LogService.LogException(ex, "GetAiStatesRoot failed");
                 return null;
             }
         }
@@ -821,7 +839,7 @@ namespace OutwardGameSettings.Managers
                 }
                 catch (Exception ex)
                 {
-                    _ = ex;
+                    LogService.LogException(ex, "guarded");
 #if DEBUG
                     OutwardGameSettings.LogMessage($"EnemySpawnStateService@UnequipAndDestroy failed unequip slot {slot.SlotType}: {ex.Message}");
 #endif
@@ -838,6 +856,9 @@ namespace OutwardGameSettings.Managers
 #endif
             }
         }
+
+        /// <summary>Equipment restoration gate (DIP, OCP).</summary>
+        public static IEquipmentRestoreGate EquipmentRestoreGate { get; set; } = new EquipmentRestoreGate();
 
         private static void TryEquipItem(Character character, int slotId, int itemId, string recordUid)
         {
@@ -869,9 +890,26 @@ namespace OutwardGameSettings.Managers
                 Equipment equipmentItem = generatedItem as Equipment;
                 if (equipmentItem == null)
                 {
-#if DEBUG
-                    OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem generated non-equipment uid='{character.UID}' slot={slotId} item={itemId} type={generatedItem?.GetType().Name}");
-#endif
+                    // "certain type": restoring a non-Equipment item would break/crash; error + skip.
+                    LogService.LogError($"generated non-equipment uid='{character.UID}' slot={slotId} item={itemId} type={generatedItem?.GetType().Name}; skipping");
+                    SafeDestroyItem(generatedItem);
+                    return;
+                }
+
+                // Part-1 gate: restoring that weapon/equipment is certain type + slot-compatible + can equip.
+                EquipmentRestoreDecision restoreDecision = EquipmentRestoreGate.Evaluate(new EquipmentRestoreContext
+                {
+                    Slot = (EquipmentSlot.EquipmentSlotIDs)slotId,
+                    ItemId = itemId,
+                    RecordUid = recordUid,
+                    Character = character,
+                    Equipment = equipmentItem,
+                    Prefab = ResourcesPrefabManager.Instance?.GetItemPrefab(itemId.ToString())
+                });
+
+                if (!restoreDecision.Allowed)
+                {
+                    LogService.LogError($"cannot restore equipment uid='{character.UID}' slot={slotId} item={itemId}; skipping: {restoreDecision.Reason}");
                     SafeDestroyItem(generatedItem);
                     return;
                 }
@@ -1022,7 +1060,7 @@ namespace OutwardGameSettings.Managers
 #if DEBUG
                 OutwardGameSettings.LogMessage($"EnemySpawnStateService@SafeParentGeneratedItem failed uid='{character?.UID}' itemId={item?.ItemID}: {ex.Message}");
 #else
-                _ = ex;
+                LogService.LogException(ex, "guarded");
 #endif
             }
         }
@@ -1041,7 +1079,7 @@ namespace OutwardGameSettings.Managers
 #if DEBUG
                 OutwardGameSettings.LogMessage($"EnemySpawnStateService@SafeDestroyItem failed itemId={item?.ItemID}: {ex.Message}");
 #else
-                _ = ex;
+                LogService.LogException(ex, "guarded");
 #endif
             }
         }
@@ -1060,7 +1098,7 @@ namespace OutwardGameSettings.Managers
 #if DEBUG
                 OutwardGameSettings.LogMessage($"EnemySpawnStateService@SafeDestroyItemUid failed uid='{uid}': {ex.Message}");
 #else
-                _ = ex;
+                LogService.LogException(ex, "guarded");
 #endif
             }
         }
@@ -1071,8 +1109,9 @@ namespace OutwardGameSettings.Managers
             {
                 return character != null && !character.IsDead;
             }
-            catch
+            catch (Exception ex)
             {
+                LogService.LogException(ex, "IsAlive probe failed");
                 return false;
             }
         }

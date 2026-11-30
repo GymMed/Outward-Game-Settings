@@ -22,12 +22,6 @@ namespace OutwardGameSettings.Serializable
 
             bool changed = false;
 
-            if (record.SaveVersion != EnemySpawnRecord.CurrentSaveVersion)
-            {
-                record.SaveVersion = EnemySpawnRecord.CurrentSaveVersion;
-                changed = true;
-            }
-
             changed |= NormalizeWaveType(record);
             changed |= NormalizeAIType(record);
             changed |= NormalizeScale(record);

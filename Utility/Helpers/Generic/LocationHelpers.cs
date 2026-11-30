@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using UnityEngine;
+using OutwardGameSettings.Utility.Logging;
 using UnityEngine.AI;
 
 namespace OutwardGameSettings.Utility.Helpers.Generic
@@ -104,7 +105,7 @@ namespace OutwardGameSettings.Utility.Helpers.Generic
                 return origin;
             }
             catch(Exception e) {
-                OutwardGameSettings.LogMessage($"[Spawn] Error: {e.Message}");
+                LogService.LogException(e, "[Spawn] Error");
                 return origin;
             }
         }

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Xml;
 using System.Xml.Serialization;
+using OutwardGameSettings.Utility.Logging;
 
 namespace OutwardGameSettings.Managers
 {
@@ -34,7 +35,7 @@ namespace OutwardGameSettings.Managers
             }
             catch (Exception ex)
             {
-                OutwardGameSettings.LogMessage($"XmlFileStore@Save failed saving '{filePath}': {ex.Message}");
+                LogService.LogException(ex, $"failed saving '{filePath}'");
                 return false;
             }
         }
@@ -54,7 +55,7 @@ namespace OutwardGameSettings.Managers
             }
             catch (Exception ex)
             {
-                OutwardGameSettings.LogMessage($"XmlFileStore@Load failed loading '{filePath}': {ex.Message}");
+                LogService.LogException(ex, $"failed loading '{filePath}'");
                 return null;
             }
         }

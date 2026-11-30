@@ -1,5 +1,7 @@
+using System;
 using System.Collections;
 using UnityEngine;
+using OutwardGameSettings.Utility.Logging;
 
 namespace OutwardGameSettings.Utility.Enemies.Fixers
 {
@@ -91,8 +93,9 @@ namespace OutwardGameSettings.Utility.Enemies.Fixers
 
                 return NetworkLevelLoader.Instance == null || NetworkLevelLoader.Instance.IsOverallLoadingDone;
             }
-            catch
+            catch (Exception ex)
             {
+                LogService.LogException(ex, "IsReady probe failed");
                 return false;
             }
         }
@@ -108,10 +111,7 @@ namespace OutwardGameSettings.Utility.Enemies.Fixers
                         Destroy(marker);
                 }
             }
-            catch
-            {
-                // ignore
-            }
+            catch (Exception ex) { LogService.LogException(ex, "animation attacher"); }
 
             Destroy(this);
         }

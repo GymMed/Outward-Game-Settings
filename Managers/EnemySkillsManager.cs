@@ -1,6 +1,11 @@
 ﻿using HarmonyLib;
 using MapMagic;
 using OutwardGameSettings.Utility.Enemies;
+using OutwardGameSettings.Utility.Enemies.Restore;
+using OutwardGameSettings.Utility.Enemies.Restore.Gates;
+using OutwardGameSettings.Utility.Enemies.Restore.Models;
+using OutwardGameSettings.Utility.Enemies.Restore.Contracts;
+using OutwardGameSettings.Utility.Logging;
 using SideLoader;
 using System;
 using System.Collections;
@@ -58,76 +63,162 @@ namespace OutwardGameSettings.Managers
             SetSkill(template, skillId);
         }
 
-        public void SetSkill(EnemyTemplate template, int skillId)
+        public SkillAttachResult SetSkill(EnemyTemplate template, int skillId)
         {
-            if (!template.CharacterExists)
+            if (template == null || !template.CharacterExists)
             {
-                OutwardGameSettings.LogMessage($"EnemySkillsManager@SetSkill character null!");
-                return;
+                LogService.LogError($"SetSkill character null! skillId={skillId}");
+                return SkillAttachResult.Fail("character null");
             }
 
-            SetSkill(template.Character, skillId);
+            return SetSkill(template.Character, skillId);
         }
 
-        public void SetSkill(Character character, int skillId)
+        /// <summary>Gate used to decide whether a skill may be attached (DIP, OCP).</summary>
+        public ISkillAttachGate SkillAttachGate { get; set; } = new SkillAttachGate();
+
+        public SkillAttachResult SetSkill(Character character, int skillId)
         {
             if (character?.Inventory?.SkillKnowledge == null)
             {
-                OutwardGameSettings.LogMessage($"EnemySkillsManager@SetSkill you can only attach skills when Character is spawned. Make sure Character.Invetory.SkillKnowledge exist!");
-#if DEBUG
-                OutwardGameSettings.LogMessage($"EnemySkillsManager@SetSkill: {character == null} {character.Inventory == null} {character.Inventory?.SkillKnowledge == null}!");
-#endif
-                return;
+                LogService.LogError($"you can only attach skills when Character is spawned. Make sure Character.Inventory.SkillKnowledge exist! skillId={skillId}");
+                return SkillAttachResult.Fail("SkillKnowledge null");
+            }
+
+            if (skillId <= 0)
+            {
+                LogService.LogError($"tried to attach skill with invalid id: {skillId}");
+                return SkillAttachResult.Fail("invalid skill id");
+            }
+
+            if (ItemManager.Instance == null)
+            {
+                LogService.LogError($"ItemManager.Instance is null; cannot attach skill id={skillId}");
+                return SkillAttachResult.Fail("ItemManager null");
             }
 
             //Skill skill = (Skill)ResourcesPrefabManager.Instance.GenerateItem(skillId.ToString());
             //Skill skill = (Skill)ResourcesPrefabManager.Instance.GetItemPrefab(skillId);
-			Skill skill = ItemManager.Instance.GenerateItemNetwork(skillId) as Skill;
+            Skill skill = null;
+            try
+            {
+                skill = ItemManager.Instance.GenerateItemNetwork(skillId) as Skill;
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, $"GenerateItemNetwork threw for skill id={skillId}");
+                return SkillAttachResult.Fail($"generate threw: {ex.Message}");
+            }
 
             if (skill == null)
             {
-                OutwardGameSettings.LogMessage($"EnemySkillsManager@SetSkill tried to attach missing skill with id: {skillId}");
-                return;
+                // "certain type" + missing: cannot attach -> error + skip
+                LogService.LogError($"tried to attach missing/non-Skill id={skillId}; skipping");
+                return SkillAttachResult.Fail("not a Skill");
             }
 
-			skill.transform.SetParent(character.Inventory.SkillKnowledge.transform);
-			skill.ForceUpdateParentChange();
-            character.Inventory.SkillKnowledge.AddItem(skill);
-            AttachSkillToAI(character, skill);
-            //template.Character.Inventory.TryUnlockSkill(skill);
+            // Gate: skill must be attachable; cannot attach -> log error + skip.
+            var gateContext = new SkillAttachContext
+            {
+                Character = character,
+                SkillItemId = skillId,
+                Skill = skill
+            };
 
-            //template.Character.Inventory.SkillKnowledge.AddItem(skill);
+            SkillAttachDecision decision;
+            try
+            {
+                decision = SkillAttachGate.Evaluate(gateContext);
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, $"skill attach gate threw for id={skillId}");
+                SafeDestroySkill(skill);
+                return SkillAttachResult.Fail($"gate threw: {ex.Message}");
+            }
+
+            if (!decision.CanAttach)
+            {
+                LogService.LogError($"cannot attach skill id={skillId}; skipping: {decision.Reason}");
+                SafeDestroySkill(skill);
+                return SkillAttachResult.Fail(decision.Reason);
+            }
+
+            bool added;
+            try
+            {
+                RemoveSkillPrerequisites(skill);
+                skill.transform.SetParent(character.Inventory.SkillKnowledge.transform);
+                skill.ForceUpdateParentChange();
+                character.Inventory.SkillKnowledge.AddItem(skill);
+                added = true;
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, $"AddItem failed for skill id={skillId}");
+                SafeDestroySkill(skill);
+                return SkillAttachResult.Fail($"AddItem threw: {ex.Message}");
+            }
+
+            if (!added)
+                return SkillAttachResult.Fail("AddItem failed");
+
+            bool aiAttached = AttachSkillToAI(character, skill);
+            if (!aiAttached)
+            {
+                LogService.LogError($"skill id={skillId} could not be attached to AI; skipping");
+                try { character.Inventory.SkillKnowledge.RemoveItem(skill); }
+                catch (Exception ex) { LogService.LogException(ex, $"RemoveItem rollback failed id={skillId}"); }
+                SafeDestroySkill(skill);
+                return SkillAttachResult.Fail("AttachSkillToAI failed");
+            }
+
+            return SkillAttachResult.Ok();
         }
 
-        public void AttachSkillToAI(Character character, Skill skill)
+        private void SafeDestroySkill(Skill skill)
         {
             try
             {
-                if (character == null)
-                    return;
+                if (skill == null) return;
+                ItemManager.Instance?.DestroyItem(skill.UID);
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, $"SafeDestroySkill failed id={skill?.ItemID}");
+            }
+        }
 
-                this.RemoveSkillPrerequisites(skill);
+        public bool AttachSkillToAI(Character character, Skill skill)
+        {
+            try
+            {
+                if (character == null || skill == null)
+                    return false;
+
+                RemoveSkillPrerequisites(skill);
 
                 CharacterAI characterAI = character.GetComponentInChildren<CharacterAI>();
-
                 if (characterAI == null)
                 {
-                    OutwardGameSettings.LogMessage($"EnemySkillsManager@AttachSkillToAI missing CharacterAI! Cannot attach skill.");
-                    return;
+                    LogService.LogError("missing CharacterAI! Cannot attach skill.");
+                    return false;
+                }
+
+                if (characterAI.AIStatesRoot == null)
+                {
+                    LogService.LogError("missing AIStatesRoot! Cannot attach skill.");
+                    return false;
                 }
 
                 AISCombat combatState = characterAI.AIStatesRoot.GetComponentInChildren<AISCombat>(true);
-                combatState.gameObject.SetActive(true);
-
                 if (combatState == null)
                 {
-                    OutwardGameSettings.LogMessage($"EnemySkillsManager@AttachSkillToAI missing AISCombatMelee! Cannot attach skill. {characterAI.AIStatesRoot?.name}");
-                    return;
+                    LogService.LogError($"missing AISCombat! Cannot attach skill. {characterAI.AIStatesRoot?.name}");
+                    return false;
                 }
 
-#if DEBUG
-                OutwardGameSettings.LogMessage($"EnemySkillsManager@AttachSkillToAI retrieved needed gameObjects!");
-#endif
+                combatState.gameObject.SetActive(true);
 
                 // use if he can
                 AICSkillAvailable skillUseCondition = new GameObject($"Condition_{skill.Name}").AddComponent<AICSkillAvailable>();
@@ -159,10 +250,12 @@ namespace OutwardGameSettings.Managers
                 skillUseCondition.GroupValidEffectTrans = effectUseSkill.transform;
                 //combatMeele.m_conditions = new AICondition[] { skillTargetInRangeCondition, skillTargetInRangeCondition };
                 combatState.Init(characterAI);
+                return true;
             }
-            catch(Exception e)
+            catch (Exception e)
             {
-                OutwardGameSettings.LogMessage($"EnemySkillsManager@AttachSkillToAI we encountered an error: \"{e.Message}\"");
+                LogService.LogException(e, "AttachSkillToAI we encountered an error");
+                return false;
             }
         }
 

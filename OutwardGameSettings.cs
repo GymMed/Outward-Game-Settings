@@ -137,7 +137,17 @@ namespace OutwardGameSettings
 
         public static void LogMessage(string message)
         {
-            Log.LogMessage($"{OutwardGameSettings.prefix} {message}");
+            Log?.LogMessage($"{OutwardGameSettings.prefix} {message}");
+        }
+
+        public static void LogWarning(string message)
+        {
+            Log?.LogWarning($"{OutwardGameSettings.prefix} {message}");
+        }
+
+        public static void LogError(string message)
+        {
+            Log?.LogError($"{OutwardGameSettings.prefix} {message}");
         }
 
         [HarmonyPatch(typeof(ResourcesPrefabManager), nameof(ResourcesPrefabManager.Load))]

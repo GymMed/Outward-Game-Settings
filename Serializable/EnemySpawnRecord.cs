@@ -3,14 +3,15 @@ using System.Collections.Generic;
 
 namespace OutwardGameSettings.Serializable
 {
+    /// <summary>
+    /// A single persisted spawned enemy. Document-level schema version lives on
+    /// <see cref="EnemySpawnSaveData.SaveVersion"/>; scene name is not stored here — it is
+    /// the name of the containing scene directory/file and is passed around at runtime.
+    /// </summary>
     [Serializable]
     public class EnemySpawnRecord
     {
-        public const int CurrentSaveVersion = 1;
-
-        public int SaveVersion = CurrentSaveVersion;
         public string SpawnedCharacterUID;
-        public string SceneName;
         public string WaveType;
         public string SpawnName;
         public float PosX;

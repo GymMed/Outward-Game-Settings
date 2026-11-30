@@ -1,5 +1,6 @@
 using OutwardGameSettings.Serializable;
 using OutwardGameSettings.Utility.Enums;
+using OutwardGameSettings.Utility.Logging;
 using OutwardGameSettings.Utility.Timer.Controllers;
 using System;
 using System.Collections.Generic;
@@ -34,6 +35,9 @@ namespace OutwardGameSettings.Managers
         public string configPath = "";
         public string savesPath = "";
 
+        /// <summary>Document-level schema migration (DIP).</summary>
+        public IEnemySpawnSaveDataMigrator EnemySpawnSaveDataMigrator { get; set; } = new EnemySpawnSaveDataMigrator();
+
         public bool GetCharacterEventsSavePath(out string savePath)
         {
             return TryGetCharacterSavePath(PathsManager.EventsFileName, out savePath);
@@ -42,11 +46,6 @@ namespace OutwardGameSettings.Managers
         public bool GetCharacterSeasonsSavePath(out string savePath)
         {
             return TryGetCharacterSavePath(PathsManager.SeasonsFileName, out savePath);
-        }
-
-        public bool GetCharacterEnemySpawnsSavePath(out string savePath)
-        {
-            return TryGetCharacterSavePath(PathsManager.EnemySpawnsFileName, out savePath);
         }
 
         private bool TryGetCharacterSavePath(string fileName, out string savePath)
@@ -176,46 +175,6 @@ namespace OutwardGameSettings.Managers
             return data;
         }
 
-        public bool SaveCurrentCharacterEnemySpawns(EnemySpawnSaveData data)
-        {
-            return PathsManager.TryGetLocalCharacterUID(out string uid) && SaveCharacterEnemySpawns(uid, data);
-        }
-
-        public bool SaveCharacterEnemySpawns(string characterUid, EnemySpawnSaveData data)
-        {
-            // Legacy single-file API kept for compatibility/migration. New persistence uses per-scene files.
-            if (data == null || string.IsNullOrEmpty(characterUid))
-                return false;
-
-            string savePath = PathsManager.GetLegacyCharacterEnemySpawnsFilePath(characterUid);
-            bool saved = XmlFileStore.Save(savePath, data);
-#if DEBUG
-            OutwardGameSettings.LogMessage($"DataSerializer@SaveCharacterEnemySpawns legacy uid='{characterUid}' records={data.Records?.Count ?? 0} path='{savePath}' saved={saved}");
-#endif
-            return saved;
-        }
-
-        public EnemySpawnSaveData LoadCurrentCharacterEnemySpawns()
-        {
-            return PathsManager.TryGetLocalCharacterUID(out string uid)
-                ? LoadCharacterEnemySpawns(uid)
-                : new EnemySpawnSaveData();
-        }
-
-        public EnemySpawnSaveData LoadCharacterEnemySpawns(string characterUid)
-        {
-            // Legacy single-file API kept for compatibility/migration.
-            if (string.IsNullOrEmpty(characterUid))
-                return new EnemySpawnSaveData();
-
-            string loadPath = PathsManager.GetLegacyCharacterEnemySpawnsFilePath(characterUid);
-            EnemySpawnSaveData data = XmlFileStore.Load<EnemySpawnSaveData>(loadPath) ?? new EnemySpawnSaveData();
-#if DEBUG
-            OutwardGameSettings.LogMessage($"DataSerializer@LoadCharacterEnemySpawns legacy uid='{characterUid}' records={data.Records?.Count ?? 0} path='{loadPath}' exists={File.Exists(loadPath)}");
-#endif
-            return data;
-        }
-
         public string GetCharacterEnemySpawnsDirectory(string characterUid)
         {
             return PathsManager.GetCharacterEnemySpawnsDirectory(characterUid);
@@ -235,6 +194,7 @@ namespace OutwardGameSettings.Managers
             {
                 string path = PathsManager.GetCharacterEnemySpawnsSceneFilePath(characterUid, sceneName);
                 EnemySpawnSaveData data = XmlFileStore.Load<EnemySpawnSaveData>(path) ?? new EnemySpawnSaveData();
+                data = EnemySpawnSaveDataMigrator.Migrate(data, path);
 #if DEBUG
                 OutwardGameSettings.LogMessage($"DataSerializer@LoadCharacterEnemySpawnsForScene uid='{characterUid}' scene='{sceneName}' records={data.Records?.Count ?? 0} path='{path}' exists={File.Exists(path)}");
 #endif
@@ -242,7 +202,7 @@ namespace OutwardGameSettings.Managers
             }
             catch (Exception ex)
             {
-                OutwardGameSettings.LogMessage($"DataSerializer@LoadCharacterEnemySpawnsForScene failed uid='{characterUid}' scene='{sceneName}': {ex.Message}");
+                LogService.LogException(ex, $"failed uid='{characterUid}' scene='{sceneName}'");
                 return new EnemySpawnSaveData();
             }
         }
@@ -268,6 +228,7 @@ namespace OutwardGameSettings.Managers
                     return true;
                 }
 
+                data.SaveVersion = EnemySpawnSaveData.CurrentSaveVersion;
                 bool saved = XmlFileStore.Save(path, data);
 #if DEBUG
                 OutwardGameSettings.LogMessage($"DataSerializer@SaveCharacterEnemySpawnsForScene uid='{characterUid}' scene='{sceneName}' records={recordCount} path='{path}' saved={saved}");
@@ -276,7 +237,7 @@ namespace OutwardGameSettings.Managers
             }
             catch (Exception ex)
             {
-                OutwardGameSettings.LogMessage($"DataSerializer@SaveCharacterEnemySpawnsForScene failed uid='{characterUid}' scene='{sceneName}': {ex.Message}");
+                LogService.LogException(ex, $"failed uid='{characterUid}' scene='{sceneName}'");
                 return false;
             }
         }
@@ -301,6 +262,9 @@ namespace OutwardGameSettings.Managers
                     if (data?.Records == null)
                         continue;
 
+                    try { data = EnemySpawnSaveDataMigrator.Migrate(data, file); }
+                    catch (Exception ex) { LogService.LogException(ex, $"migrate scene file '{file}'"); continue; }
+
                     string sceneName = Path.GetFileNameWithoutExtension(file);
                     if (string.IsNullOrEmpty(sceneName))
                         continue;
@@ -310,7 +274,7 @@ namespace OutwardGameSettings.Managers
             }
             catch (Exception ex)
             {
-                OutwardGameSettings.LogMessage($"DataSerializer@LoadAllCharacterEnemySpawnSceneFiles failed uid='{characterUid}': {ex.Message}");
+                LogService.LogException(ex, $"failed uid='{characterUid}'");
             }
 
             return result;

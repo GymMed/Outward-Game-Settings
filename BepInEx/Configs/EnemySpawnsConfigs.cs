@@ -14,6 +14,11 @@ namespace OutwardGameSettings.BepInEx.Configs
         public static ConfigEntry<bool> EnableRandomEnemySpawns;
         public static ConfigEntry<float> ChanceToMeetWanderer;
 
+        /// <summary>
+        /// Gate reading stored EnemySpawns skills. Default true. See description in Init.
+        /// </summary>
+        public static ConfigEntry<bool> RestoreStoredSkills;
+
         public static void Init(BaseUnityPlugin plugin)
         {
             EnableRandomEnemySpawns = plugin.Config.Bind(
@@ -39,6 +44,17 @@ namespace OutwardGameSettings.BepInEx.Configs
             {
                 EnemyHourlyEventsHelper.Events[EnemyHourlyEvents.Wanderer].CalculateHourlyChances(ChanceToMeetWanderer.Value);
             };
+
+            RestoreStoredSkills = plugin.Config.Bind(
+                "Enemy Spawn Persistence",
+                "RestoreStoredSkills",
+                true,
+                "Read and re-apply skills stored in EnemySpawns XML when restoring enemies. " +
+                "Default true. Stored skills are still validated and skipped (with an error log) " +
+                "if they cannot be attached. WARNING: certain skills, when cast without this gate, " +
+                "can cause the game to crash with no error output. Third-party mods that depend on " +
+                "OGS and provide their own skill-restore workaround can set this to false."
+            );
         }
     }
 }

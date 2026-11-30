@@ -2,6 +2,7 @@ using HarmonyLib;
 using OutwardGameSettings.Managers;
 using System;
 using UnityEngine;
+using OutwardGameSettings.Utility.Logging;
 
 namespace OutwardGameSettings.Patches
 {
@@ -78,9 +79,10 @@ namespace OutwardGameSettings.Patches
                     }
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                // ignore
+                // never swallow; report
+                LogService.LogException(ex, "current season probe failed");
             }
 
             return -1;

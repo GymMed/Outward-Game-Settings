@@ -14,7 +14,7 @@ namespace OutwardGameSettings.Utility.Helpers.Testing
             int passed = 0;
             int failed = 0;
 
-            RunTest("EnemySpawnSaveData XML round-trip preserves records", () =>
+            RunTest("EnemySpawnSaveData XML round-trip preserves records + document SaveVersion", () =>
             {
                 string tempPath = Path.Combine(Path.GetTempPath(), $"ogs_enemy_spawns_{Guid.NewGuid():N}.xml");
                 try
@@ -23,7 +23,6 @@ namespace OutwardGameSettings.Utility.Helpers.Testing
                     data.Records.Add(new EnemySpawnRecord
                     {
                         SpawnedCharacterUID = "uid_1",
-                        SceneName = "ChersoneseNewTerrain",
                         WaveType = EnemiesWaveTypes.Bandits.ToString(),
                         SpawnName = "Ambush Bandit",
                         PosX = 1f,
@@ -40,8 +39,8 @@ namespace OutwardGameSettings.Utility.Helpers.Testing
                     Assert(loaded.Records.Count == 1, "Record count mismatch");
                     EnemySpawnRecord record = loaded.Records[0];
                     Assert(record.SpawnedCharacterUID == "uid_1", "UID mismatch");
-                    Assert(record.SceneName == "ChersoneseNewTerrain", "Scene mismatch");
                     Assert(record.WaveType == "Bandits", "WaveType mismatch");
+                    Assert(loaded.SaveVersion == EnemySpawnSaveData.CurrentSaveVersion, "Document SaveVersion mismatch");
                     Assert(record.EquipmentPrice == 123, "EquipmentPrice mismatch");
                     Assert(record.ScaleByPartyWealth, "ScaleByPartyWealth mismatch");
                     Assert(!record.IsDead, "IsDead mismatch");
@@ -63,10 +62,11 @@ namespace OutwardGameSettings.Utility.Helpers.Testing
 
             RunTest("PathsManager builds character-owned enemy spawn path", () =>
             {
-                string path = PathsManager.GetCharacterFilePath("TestCharUID", "EnemySpawns.xml");
+                string path = PathsManager.GetCharacterEnemySpawnsSceneFilePath("TestCharUID", "ChersoneseNewTerrain");
                 Assert(!string.IsNullOrEmpty(path), "Path should not be empty");
                 Assert(path.IndexOf("TestCharUID", StringComparison.OrdinalIgnoreCase) >= 0, "Path should contain character UID");
-                Assert(path.EndsWith("EnemySpawns.xml", StringComparison.OrdinalIgnoreCase), "Path should end with EnemySpawns.xml");
+                Assert(path.EndsWith("ChersoneseNewTerrain.xml", StringComparison.OrdinalIgnoreCase), "Path should end with <SceneName>.xml");
+                Assert(path.IndexOf("EnemySpawns", StringComparison.OrdinalIgnoreCase) >= 0, "Path should be under EnemySpawns directory");
             }, ref passed, ref failed);
 
             OutwardGameSettings.LogMessage($"[EnemySpawnPersistenceDebugTests] Passed: {passed}, Failed: {failed}");

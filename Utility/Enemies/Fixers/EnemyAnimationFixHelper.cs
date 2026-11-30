@@ -2,6 +2,7 @@ using HarmonyLib;
 using System;
 using System.Reflection;
 using UnityEngine;
+using OutwardGameSettings.Utility.Logging;
 
 namespace OutwardGameSettings.Utility.Enemies.Fixers
 {
@@ -79,10 +80,7 @@ namespace OutwardGameSettings.Utility.Enemies.Fixers
             {
                 character.CancelInvoke("SpawnAnimTrigger");
             }
-            catch
-            {
-                // ignore
-            }
+            catch (Exception ex) { LogService.LogException(ex, "animation fix step"); }
 
             SetSpawnAnimDone(character, true);
             TrySetAnimMove(character);
@@ -95,10 +93,7 @@ namespace OutwardGameSettings.Utility.Enemies.Fixers
             {
                 animator.applyRootMotion = false;
             }
-            catch
-            {
-                // ignore
-            }
+            catch (Exception ex) { LogService.LogException(ex, "animation fix step"); }
 
             if (HasParameter(animator, "ForceLocomotion"))
                 SafeResetTrigger(animator, "ForceLocomotion");
@@ -119,10 +114,7 @@ namespace OutwardGameSettings.Utility.Enemies.Fixers
                 if (!animator.enabled)
                     animator.enabled = true;
             }
-            catch
-            {
-                // ignore
-            }
+            catch (Exception ex) { LogService.LogException(ex, "animation fix step"); }
 
             if (!animator.isInitialized)
                 return;
@@ -138,10 +130,7 @@ namespace OutwardGameSettings.Utility.Enemies.Fixers
                 if (animator.HasState(0, locomotionHash))
                     animator.CrossFade(locomotionHash, 0.1f, 0, 0f);
             }
-            catch
-            {
-                // ignore
-            }
+            catch (Exception ex) { LogService.LogException(ex, "animation fix step"); }
         }
 
         private static void RefreshEquipmentVisualState(Character character)
@@ -154,10 +143,7 @@ namespace OutwardGameSettings.Utility.Enemies.Fixers
                 character.WeaponChanged();
                 character.LeftHandChanged();
             }
-            catch
-            {
-                // ignore
-            }
+            catch (Exception ex) { LogService.LogException(ex, "animation fix step"); }
         }
 
         private static void SetSpawnAnimDone(Character character, bool value)
@@ -166,10 +152,7 @@ namespace OutwardGameSettings.Utility.Enemies.Fixers
             {
                 SpawnAnimDoneProperty?.GetSetMethod(true)?.Invoke(character, new object[] { value });
             }
-            catch
-            {
-                // ignore
-            }
+            catch (Exception ex) { LogService.LogException(ex, "animation fix step"); }
 
             TrySetField(SpawnAnimDoneField, character, value);
         }
@@ -185,10 +168,7 @@ namespace OutwardGameSettings.Utility.Enemies.Fixers
             {
                 field?.SetValue(target, value);
             }
-            catch
-            {
-                // ignore
-            }
+            catch (Exception ex) { LogService.LogException(ex, "animation fix step"); }
         }
 
         private static bool HasParameter(Animator animator, string name)
@@ -205,27 +185,24 @@ namespace OutwardGameSettings.Utility.Enemies.Fixers
                         return true;
                 }
             }
-            catch
-            {
-                // ignore
-            }
+            catch (Exception ex) { LogService.LogException(ex, "animation fix step"); }
 
             return false;
         }
 
         private static void SafeResetTrigger(Animator animator, string name)
         {
-            try { animator.ResetTrigger(name); } catch { /* ignore */ }
+            try { animator.ResetTrigger(name); } catch (Exception ex) { LogService.LogException(ex, "animation fix step"); }
         }
 
         private static void SafeSetBool(Animator animator, string name, bool value)
         {
-            try { animator.SetBool(name, value); } catch { /* ignore */ }
+            try { animator.SetBool(name, value); } catch (Exception ex) { LogService.LogException(ex, "animation fix step"); }
         }
 
         private static void SafeSetFloat(Animator animator, string name, float value)
         {
-            try { animator.SetFloat(name, value); } catch { /* ignore */ }
+            try { animator.SetFloat(name, value); } catch (Exception ex) { LogService.LogException(ex, "animation fix step"); }
         }
     }
 }

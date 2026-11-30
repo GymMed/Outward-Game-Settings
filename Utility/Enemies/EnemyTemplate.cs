@@ -4,6 +4,11 @@ using OutwardGameSettings.Utility.Enemies.AI;
 using OutwardGameSettings.Utility.Enemies.Data;
 using OutwardGameSettings.Utility.Enums;
 using OutwardGameSettings.Utility.Enemies.Fixers;
+using OutwardGameSettings.Utility.Enemies.Restore;
+using OutwardGameSettings.Utility.Enemies.Restore.Gates;
+using OutwardGameSettings.Utility.Enemies.Restore.Models;
+using OutwardGameSettings.Utility.Enemies.Restore.Contracts;
+using OutwardGameSettings.Utility.Logging;
 using SideLoader;
 using System;
 using System.Collections;
@@ -173,7 +178,7 @@ namespace OutwardGameSettings.Utility.Enemies
             }
             catch (Exception ex)
             {
-                SL.Log($"EnemyTamplate@SpawnOrReset encountered an error: \"{ex.Message}\"");
+                LogService.LogException(ex, "SpawnOrReset encountered an error");
             }
             finally
             {
@@ -312,12 +317,37 @@ namespace OutwardGameSettings.Utility.Enemies
             }
         }
 
+        /// <summary>Equipment restoration gate (DIP, OCP).</summary>
+        public IEquipmentRestoreGate EquipmentRestoreGate { get; set; } = new EquipmentRestoreGate();
+
         protected virtual void ApplyRestoreEquipmentSlot(int slotId, int itemId)
         {
             if (Template == null || itemId <= 0)
                 return;
 
             EquipmentSlot.EquipmentSlotIDs slot = (EquipmentSlot.EquipmentSlotIDs)slotId;
+
+            // Part-1 gate: restoring that weapon/equipment is certain type + slot-compatible.
+            Item prefab = null;
+            try { prefab = ResourcesPrefabManager.Instance?.GetItemPrefab(itemId.ToString()); }
+            catch (Exception ex) { LogService.LogException(ex, $"GetItemPrefab threw itemId={itemId}"); }
+
+            EquipmentRestoreDecision restoreDecision = EquipmentRestoreGate.Evaluate(new EquipmentRestoreContext
+            {
+                Slot = slot,
+                ItemId = itemId,
+                RecordUid = null,
+                Character = null, // template-time; runtime re-checks on generated instance
+                Equipment = prefab as Equipment,
+                Prefab = prefab
+            });
+
+            if (!restoreDecision.Allowed)
+            {
+                LogService.LogError($"cannot restore equipment slot={slot} itemId={itemId} name='{Name}'; skipping: {restoreDecision.Reason}");
+                return;
+            }
+
             switch (slot)
             {
                 case EquipmentSlot.EquipmentSlotIDs.Helmet:
@@ -356,9 +386,10 @@ namespace OutwardGameSettings.Utility.Enemies
                     return parsed;
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                // ignore malformed saved value
+                // cannot silently ignore; report
+                LogService.LogException(ex, "ignore malformed saved AIType value");
             }
 
             try
@@ -369,9 +400,9 @@ namespace OutwardGameSettings.Utility.Enemies
                 if (waveType.IndexOf("Archer", StringComparison.OrdinalIgnoreCase) >= 0)
                     return AIClassTypes.Archer;
             }
-            catch
+            catch (Exception ex)
             {
-                // ignore
+                LogService.LogException(ex, "wave-type inference failed");
             }
 
             try
@@ -402,9 +433,9 @@ namespace OutwardGameSettings.Utility.Enemies
                     }
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                // ignore inference errors
+                LogService.LogException(ex, "equipment inference failed");
             }
 
             return AIType;

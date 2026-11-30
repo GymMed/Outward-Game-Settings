@@ -6,6 +6,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
+using OutwardGameSettings.Utility.Logging;
 using UnityEngine;
 
 namespace OutwardGameSettings.Managers.Testing
@@ -205,7 +206,7 @@ namespace OutwardGameSettings.Managers.Testing
                         nullFields.Add(field.Name);
                     }
                 }
-                catch { }
+                catch (Exception ex) { LogService.LogException(ex, "reflection probe"); }
             }
 
             // Find all null properties
@@ -222,7 +223,7 @@ namespace OutwardGameSettings.Managers.Testing
                         nullProperties.Add(prop.Name);
                     }
                 }
-                catch { }
+                catch (Exception ex) { LogService.LogException(ex, "reflection probe"); }
             }
 
             // Report findings
