@@ -1,6 +1,7 @@
 using OutwardGameSettings.Serializable;
 using OutwardGameSettings.Utility.Enemies;
 using OutwardGameSettings.Utility.Enemies.Waves;
+using OutwardGameSettings.Utility.Enemies.Fixers;
 using OutwardGameSettings.Utility.Enums;
 using SideLoader;
 using System;
@@ -71,6 +72,7 @@ namespace OutwardGameSettings.Managers
                 record.SpawnedCharacterUID = characterUid;
                 record.SceneName = sceneName;
                 record.WaveType = wave.WaveType.ToString();
+                record.AIType = enemy.AIType.ToString();
                 record.SpawnName = enemy.Name ?? wave.EnemyNamePrefix ?? character.Name;
                 record.PosX = position.x;
                 record.PosY = position.y;
@@ -100,7 +102,7 @@ namespace OutwardGameSettings.Managers
                 MarkSceneDirty(sceneName);
 
 #if DEBUG
-                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@RegisterSpawn uid='{characterUid}' owner='{ownerUid}' scene='{record.SceneName}' wave='{record.WaveType}' pos={position} dead={record.IsDead}");
+                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@RegisterSpawn uid='{characterUid}' owner='{ownerUid}' scene='{record.SceneName}' wave='{record.WaveType}' ai='{record.AIType}' pos={position} dead={record.IsDead}");
 #endif
 
                 // Defer heavy capture/save to coroutine to avoid spawn-burst stalls/crashes during war/wave spawns.
@@ -761,6 +763,10 @@ namespace OutwardGameSettings.Managers
             {
                 if (character != null && !IsCharacterDead(character))
                 {
+#if DEBUG
+                    OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@SepFixerAudit uid='{uid}' name='{character.name}' sepInstalled={EnemyModCompatibility.IsSepInstalled} fixers='{EnemyModCompatibility.DescribeSepCharacterFixers(character)}'");
+#endif
+                    EnemyAnimationFixHelper.Schedule(character, $"restore:{uid}");
                     EnemySpawnStateService.Capture(record, character);
                     MarkSceneDirty(record.SceneName);
                     if (TryResolveOwnerUid(out string ownerUid))
@@ -1106,7 +1112,19 @@ namespace OutwardGameSettings.Managers
             try
             {
                 if (!Enum.TryParse(waveTypeName, true, out EnemiesWaveTypes waveType))
-                    return false;
+                {
+                    // Specialized wave types are DEBUG-only. Saves made in a Debug build must
+                    // still restore in Release, so map them back to their base wave and rely on
+                    // the persisted AI type/equipment for the specialized behavior.
+                    if (waveTypeName.IndexOf("GunnerBandits", StringComparison.OrdinalIgnoreCase) >= 0
+                        || waveTypeName.IndexOf("ArcherBandits", StringComparison.OrdinalIgnoreCase) >= 0)
+                        waveType = EnemiesWaveTypes.Bandits;
+                    else if (waveTypeName.IndexOf("GunnerSkeletons", StringComparison.OrdinalIgnoreCase) >= 0
+                        || waveTypeName.IndexOf("ArcherSkeletons", StringComparison.OrdinalIgnoreCase) >= 0)
+                        waveType = EnemiesWaveTypes.Skeletons;
+                    else
+                        return false;
+                }
 
                 return EnemiesWaveTypesHelper.EnemiesWaves.TryGetValue(waveType, out wave) && wave != null;
             }

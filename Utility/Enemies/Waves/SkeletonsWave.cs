@@ -1,4 +1,5 @@
 ﻿using OutwardGameSettings.Managers;
+using OutwardGameSettings.Serializable;
 using ParadoxNotion.Internal;
 using SideLoader;
 using System;
@@ -60,6 +61,16 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
 
             dummy.SpawnRandomSkeleton(weaponTypes, characterUid);
 
+            return dummy;
+        }
+
+        public override EnemyTemplate RespawnFromRecord(EnemySpawnRecord record)
+        {
+            if (record == null)
+                return null;
+
+            var dummy = GetSkeletonTemplate(record.SpawnName, new Vector3(record.PosX, record.PosY, record.PosZ), record.SpawnedCharacterUID);
+            dummy.SpawnRestored(record);
             return dummy;
         }
 

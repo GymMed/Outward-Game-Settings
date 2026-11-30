@@ -9,7 +9,7 @@ namespace OutwardGameSettings.Utility.Enemies.AI
 {
     /// <summary>
     /// Stamps AICondition time-gate fields to prevent immediate first evaluation on spawn/restore/attach.
-    /// Mirrors OCD's AIStampHelper behavior (m_timeOfLastUpdate / m_timeOfLastCheck).
+    /// Mirrors Sideloader Expansion Pack's AIStampHelper behavior (m_timeOfLastUpdate / m_timeOfLastCheck).
     /// </summary>
     internal static class EnemyAIConditionStampUtility
     {

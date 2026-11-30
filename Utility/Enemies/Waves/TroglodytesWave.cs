@@ -1,4 +1,5 @@
-﻿using SideLoader;
+﻿using OutwardGameSettings.Serializable;
+using SideLoader;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -32,6 +33,16 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
 
             dummy.SpawnRandomTrog(characterUid);
 
+            return dummy;
+        }
+
+        public override EnemyTemplate RespawnFromRecord(EnemySpawnRecord record)
+        {
+            if (record == null)
+                return null;
+
+            var dummy = GetTroglodyteTemplate(record.SpawnName, new Vector3(record.PosX, record.PosY, record.PosZ), record.SpawnedCharacterUID);
+            dummy.SpawnRestored(record);
             return dummy;
         }
 

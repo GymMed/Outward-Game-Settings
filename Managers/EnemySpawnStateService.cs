@@ -1,4 +1,5 @@
 using OutwardGameSettings.Serializable;
+using OutwardGameSettings.Utility.Enemies.Fixers;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -401,6 +402,28 @@ namespace OutwardGameSettings.Managers
 
             try
             {
+                // Burnt health shrinks ActiveMaxHealth. Clear it before restoring the saved
+                // health ratio so the clamp uses the real maximum, not a burnt-down one.
+                try
+                {
+                    float burntHealth = character.Stats.BurntHealth;
+                    if (burntHealth > 0f)
+                    {
+                        character.Stats.RestoreBurntHealth(burntHealth, false);
+#if DEBUG
+                        OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplyVitals clearedBurntHealth uid='{character.UID}' amount={burntHealth:F1}");
+#endif
+                    }
+                }
+                catch (Exception burntEx)
+                {
+#if DEBUG
+                    OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplyVitals clearBurntHealth failed uid='{character?.UID}': {burntEx.Message}");
+#else
+                    _ = burntEx;
+#endif
+                }
+
                 float currentBase = character.Stats.BaseMaxHealth;
                 float currentMax = character.Stats.MaxHealth;
                 float baseToApply = record.MaxHealth;
@@ -479,6 +502,18 @@ namespace OutwardGameSettings.Managers
                     if (slot.HasItemEquipped && desiredItemId > 0 && slot.EquippedItemID == desiredItemId)
                         continue;
 
+                    if (!desiredBySlot.ContainsKey(slotKey))
+                    {
+                        if (slot.HasItemEquipped && !IsTemplateMappedEquipmentSlot(slotId))
+                        {
+#if DEBUG
+                            OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplyEquipmentCoroutine unequip undesired unmapped uid='{character.UID}' slot='{slotId}' current={slot.EquippedItemID}");
+#endif
+                            UnequipAndDestroy(slot);
+                        }
+                        continue;
+                    }
+
                     if (slot.HasItemEquipped)
                     {
 #if DEBUG
@@ -507,6 +542,10 @@ namespace OutwardGameSettings.Managers
 
                 try
                 {
+                    EquipmentSlot slot = character.Inventory?.Equipment?.GetMatchingSlot((EquipmentSlot.EquipmentSlotIDs)pair.Key);
+                    if (slot != null && slot.HasItemEquipped && slot.EquippedItemID == pair.Value)
+                        continue;
+
                     TryEquipItem(character, pair.Key, pair.Value, record.SpawnedCharacterUID);
                 }
                 catch (Exception ex)
@@ -547,6 +586,22 @@ namespace OutwardGameSettings.Managers
             return desiredBySlot;
         }
 
+        private static bool IsTemplateMappedEquipmentSlot(EquipmentSlot.EquipmentSlotIDs slotId)
+        {
+            switch (slotId)
+            {
+                case EquipmentSlot.EquipmentSlotIDs.Helmet:
+                case EquipmentSlot.EquipmentSlotIDs.Chest:
+                case EquipmentSlot.EquipmentSlotIDs.Foot:
+                case EquipmentSlot.EquipmentSlotIDs.Back:
+                case EquipmentSlot.EquipmentSlotIDs.RightHand:
+                case EquipmentSlot.EquipmentSlotIDs.LeftHand:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         public static void ApplySkills(EnemySpawnRecord record, Character character)
         {
             IEnumerator routine = ApplySkillsCoroutine(record, character);
@@ -561,51 +616,194 @@ namespace OutwardGameSettings.Managers
             if (record == null || character?.Inventory?.SkillKnowledge == null || record.LearnedSkillItemIds == null)
                 yield break;
 
-            CharacterSkillKnowledge skillKnowledge = character.Inventory.SkillKnowledge;
-            for (int i = 0; i < record.LearnedSkillItemIds.Count; i++)
+            if (!TryClaimRestoreSkillApply(character))
             {
-                if (!IsAlive(character))
+#if DEBUG
+                OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplySkillsCoroutine skipped duplicate uid='{character.UID}' recordUid='{record.SpawnedCharacterUID}'");
+#endif
+                yield break;
+            }
+
+            int savedCount = record.LearnedSkillItemIds.Count;
+#if DEBUG
+            OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplySkillsCoroutine begin uid='{character.UID}' recordUid='{record.SpawnedCharacterUID}' saved={savedCount} sepInstalled={EnemyModCompatibility.IsSepInstalled} fixers='{EnemyModCompatibility.DescribeSepCharacterFixers(character)}'");
+#endif
+
+            // Saved skills are OGS's responsibility, but AI roots and skill state are stabilized by
+            // SideLoader/SEP for a short window after spawn. Claim the character first, then wait
+            // for that window to close using component names and AI-root stability.
+            SepSettleState settle = new SepSettleState();
+            IEnumerator settleRoutine = WaitForSepSettlement(character, settle);
+            while (MoveNextSafe(settleRoutine, "skills-sep-settle", record, character))
+                yield return settleRoutine.Current;
+
+#if DEBUG
+            OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplySkillsCoroutine sepSettle uid='{character.UID}' settled={settle.Settled} sepDetected={settle.SepDetected} elapsed={settle.Elapsed:F2}s stable={settle.StableSeconds:F2}s pendingSepSkill={settle.SawPendingSepSkill} sepSkillMarker={EnemyModCompatibility.HasSepSkillSetupMarker(character)} reason='{settle.Reason}'");
+#endif
+
+            if (!IsAlive(character) || character.Inventory?.SkillKnowledge == null)
+                yield break;
+
+            CharacterSkillKnowledge skillKnowledge = character.Inventory.SkillKnowledge;
+            int attached = 0;
+            int skippedLearned = 0;
+            int failed = 0;
+
+            for (int i = 0; i < savedCount; i++)
+            {
+                if (!IsAlive(character) || character.Inventory?.SkillKnowledge == null)
                     yield break;
 
                 int skillId = record.LearnedSkillItemIds[i];
+                if (skillId <= 0)
+                    continue;
+
                 try
                 {
-                    if (skillId <= 0)
-                        continue;
-
                     if (skillKnowledge.IsItemLearned(skillId))
-                        continue;
-
-                    if (!TryGenerateOwnedItem(skillId, character, "skill", out Item skillItem))
-                        continue;
-
-                    try
                     {
-                        skillKnowledge.AddItem(skillItem);
+                        skippedLearned++;
 #if DEBUG
-                        OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplySkillsCoroutine learned uid='{character.UID}' skillId={skillId} itemUid='{skillItem?.UID}'");
+                        OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplySkillsCoroutine skippedLearned uid='{character.UID}' skillId={skillId}");
 #endif
+                        continue;
                     }
-                    catch (Exception addEx)
-                    {
-                        OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplySkillsCoroutine AddItem failed uid='{character?.UID}' skillId={skillId}: {addEx.Message}");
-                        SafeDestroyItem(skillItem);
+
+                    // Keep the original spawn-time ownership path intact: it parents the generated
+                    // skill under SkillKnowledge and wires AICSkillAvailable/AIEUseSkill into the AI.
+                    EnemySkillsManager.Instance.SetSkill(character, skillId);
+                    attached++;
 #if DEBUG
-                        OutwardGameSettings.LogMessage(addEx.ToString());
+                    OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplySkillsCoroutine attached uid='{character.UID}' skillId={skillId}");
 #endif
-                    }
                 }
                 catch (Exception ex)
                 {
-                    OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplySkillsCoroutine failed uid='{character?.UID}' skillId={skillId}: {ex.Message}");
+                    failed++;
+                    OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplySkillsCoroutine attach failed uid='{character?.UID}' skillId={skillId}: {ex.Message}");
 #if DEBUG
                     OutwardGameSettings.LogMessage(ex.ToString());
 #endif
                 }
 
-                if (i % 2 == 1)
+                if ((i & 1) == 1)
                     yield return null;
             }
+
+#if DEBUG
+            OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplySkillsCoroutine end uid='{character.UID}' attached={attached} skippedLearned={skippedLearned} failed={failed} learned={character.Inventory?.SkillKnowledge?.GetLearnedItems()?.Count ?? 0}");
+#endif
+        }
+
+        private static bool TryClaimRestoreSkillApply(Character character)
+        {
+            try
+            {
+                if (character == null || character.gameObject == null)
+                    return false;
+
+                if (character.GetComponent<EnemySkillRestoreMarker>() != null)
+                    return false;
+
+                character.gameObject.AddComponent<EnemySkillRestoreMarker>();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryClaimRestoreSkillApply failed uid='{character?.UID}': {ex.Message}");
+#if DEBUG
+                OutwardGameSettings.LogMessage(ex.ToString());
+#endif
+                return false;
+            }
+        }
+
+        private static IEnumerator WaitForSepSettlement(Character character, SepSettleState state)
+        {
+            if (state == null)
+                yield break;
+
+            state.SepDetected = EnemyModCompatibility.IsSepInstalled || EnemyModCompatibility.HasSepCharacterFixers(character);
+
+            const float maxSettleSeconds = 3f;
+            const int maxSettleFrames = 600;
+            float requiredStableSeconds = state.SepDetected ? 1f : 0.15f;
+            AIRoot previousRoot = null;
+            float stableSeconds = 0f;
+            int frames = 0;
+
+            while (state.Elapsed < maxSettleSeconds && frames < maxSettleFrames)
+            {
+                frames++;
+                if (!IsAlive(character) || character.Inventory?.SkillKnowledge == null)
+                {
+                    state.Reason = "unusable";
+                    yield break;
+                }
+
+                float delta = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+                AIRoot aiRoot = GetAiStatesRoot(character);
+                bool pendingSepSkill = EnemyModCompatibility.HasPendingSepSkillSetup(character);
+                bool loading = NetworkLevelLoader.Instance != null && !NetworkLevelLoader.Instance.IsOverallLoadingDone;
+                bool rootReady = aiRoot != null && aiRoot.gameObject.activeInHierarchy && aiRoot == previousRoot;
+
+                if (pendingSepSkill)
+                    state.SawPendingSepSkill = true;
+
+                if (pendingSepSkill || loading || !rootReady)
+                {
+                    stableSeconds = 0f;
+                    state.StableSeconds = 0f;
+                    if (pendingSepSkill)
+                        state.Reason = "pending-sep-skill";
+                    else if (loading)
+                        state.Reason = "loading";
+                    else
+                        state.Reason = aiRoot == null ? "no-ai-root" : "ai-root-changing";
+                }
+                else
+                {
+                    stableSeconds += delta;
+                    state.StableSeconds = stableSeconds;
+                    state.Reason = "stable";
+                }
+
+                previousRoot = aiRoot;
+                state.Elapsed += delta;
+
+                if (stableSeconds >= requiredStableSeconds)
+                {
+                    state.Settled = true;
+                    yield break;
+                }
+
+                yield return null;
+            }
+
+            state.Reason = state.SawPendingSepSkill ? "pending-sep-skill-timeout" : "timeout";
+        }
+
+        private static AIRoot GetAiStatesRoot(Character character)
+        {
+            try
+            {
+                CharacterAI characterAi = character?.GetComponentInChildren<CharacterAI>();
+                return characterAi?.AIStatesRoot;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private sealed class SepSettleState
+        {
+            public bool Settled;
+            public bool SepDetected;
+            public bool SawPendingSepSkill;
+            public float Elapsed;
+            public float StableSeconds;
+            public string Reason = "not-run";
         }
 
         private static void UnequipAndDestroy(EquipmentSlot slot)
@@ -661,6 +859,10 @@ namespace OutwardGameSettings.Managers
                 if (targetSlot.HasItemEquipped && targetSlot.EquippedItemID == itemId)
                     return;
 
+#if DEBUG
+                OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem begin uid='{character.UID}' recordUid='{recordUid}' slot={slotId} item={itemId}");
+#endif
+
                 if (!TryGenerateOwnedItem(itemId, character, $"equip-slot-{slotId}", out generatedItem))
                     return;
 
@@ -678,6 +880,9 @@ namespace OutwardGameSettings.Managers
                 {
                     try
                     {
+#if DEBUG
+                        OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem TakeItem uid='{character.UID}' slot={slotId} item={itemId} itemUid='{generatedItem.UID}'");
+#endif
                         character.Inventory.TakeItem(generatedItem, false);
                     }
                     catch (Exception takeEx)
@@ -690,12 +895,20 @@ namespace OutwardGameSettings.Managers
                 }
 
                 if (targetSlot.HasItemEquipped && targetSlot.EquippedItemID != itemId)
+                {
+#if DEBUG
+                    OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem UnequipAndDestroy uid='{character.UID}' slot={slotId} current={targetSlot.EquippedItemID} desired={itemId}");
+#endif
                     UnequipAndDestroy(targetSlot);
+                }
 
                 if (!targetSlot.HasItemEquipped)
                 {
                     try
                     {
+#if DEBUG
+                        OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem slot.Equip uid='{character.UID}' slot={slotId} item={itemId} itemUid='{equipmentItem.UID}'");
+#endif
                         targetSlot.Equip(equipmentItem);
                     }
                     catch (Exception slotEquipEx)
@@ -711,6 +924,9 @@ namespace OutwardGameSettings.Managers
                 {
                     try
                     {
+#if DEBUG
+                        OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem Inventory.EquipItem uid='{character.UID}' slot={slotId} item={itemId} itemUid='{equipmentItem.UID}'");
+#endif
                         character.Inventory.EquipItem(equipmentItem, false);
                     }
                     catch (Exception equipEx)
