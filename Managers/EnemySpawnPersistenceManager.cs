@@ -1,5 +1,7 @@
 using OutwardGameSettings.Serializable;
 using OutwardGameSettings.Utility.Enemies;
+using OutwardGameSettings.Utility.Enemies.Defense.Application;
+using OutwardGameSettings.Utility.Enemies.Defense.Stats;
 using OutwardGameSettings.Utility.Enemies.Waves;
 using OutwardGameSettings.Utility.Enemies.Fixers;
 using OutwardGameSettings.Utility.Logging;
@@ -28,7 +30,6 @@ namespace OutwardGameSettings.Managers
 
         private string _loadedCharacterUid;
         private Coroutine _respawnCoroutine;
-        private Coroutine _periodicSaveCoroutine;
         private bool _sceneHooksInitialized;
         private string _lastRespawnSceneName;
         private string _lastRespawnCharacterUid;
@@ -40,6 +41,65 @@ namespace OutwardGameSettings.Managers
 
             SceneManager.sceneUnloaded += OnUnitySceneUnloaded;
             _sceneHooksInitialized = true;
+        }
+
+        /// <summary>
+        /// Discards in-memory spawn state for a character so the next load reads from disk.
+        /// Used when a save is loaded from disk; region transitions keep memory state.
+        /// </summary>
+        public void InvalidateDiskCache(string characterUid)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(characterUid))
+                    return;
+
+                if (!string.IsNullOrEmpty(_loadedCharacterUid)
+                    && !string.Equals(_loadedCharacterUid, characterUid, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                ClearRuntimeState();
+#if DEBUG
+                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@InvalidateDiskCache uid='{characterUid}'");
+#endif
+            }
+            catch (Exception ex)
+            {
+                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@InvalidateDiskCache failed uid='{characterUid}': {ex.Message}");
+#if DEBUG
+                OutwardGameSettings.LogMessage(ex.ToString());
+#endif
+            }
+        }
+
+        private void ClearRuntimeState()
+        {
+            if (_respawnCoroutine != null)
+            {
+                try
+                {
+                    MonoBehaviour runner = EnemyWaveManager.Instance;
+                    if (runner != null)
+                        runner.StopCoroutine(_respawnCoroutine);
+                }
+                catch (Exception ex)
+                {
+                    OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ClearRuntimeState stop respawn failed: {ex.Message}");
+                }
+            }
+
+            _respawnCoroutine = null;
+            _lastRespawnSceneName = null;
+            _lastRespawnCharacterUid = null;
+            _loadedCharacterUid = null;
+            _recordsByUid.Clear();
+            _sceneByUid.Clear();
+            _deathHandlers.Clear();
+            _loadedSceneNames.Clear();
+            _dirtySceneNames.Clear();
+            _captureCoroutinesRunning.Clear();
         }
 
         public void RegisterSpawn(EnemiesWave wave, EnemyTemplate enemy, Vector3 position, int equipmentPrice, bool scaleByPartyWealth)
@@ -71,6 +131,15 @@ namespace OutwardGameSettings.Managers
                     record = new EnemySpawnRecord();
                     _recordsByUid[characterUid] = record;
                 }
+
+                // Store what was actually assigned at spawn. The public SL_Character fields are the
+                // same values SideLoader writes as "SL_Stat" stacks, so this excludes equipment and
+                // learned-skill stacks and cannot be double-counted on restore.
+                record.DefensiveStats = TemplateDefensiveStatsReader.Read(enemy.Template)
+                    ?? enemy.DefensiveStats?.Clone()
+                    ?? new EnemyDefensiveStats();
+                record.Visuals = EnemySpawnVisualState.From(enemy.Template?.CharacterVisualsData ?? enemy.VisualData)
+                    ?? record.Visuals;
 
                 record.SpawnedCharacterUID = characterUid;
                 _sceneByUid[characterUid] = sceneName;
@@ -110,7 +179,7 @@ namespace OutwardGameSettings.Managers
 #endif
 
                 // Defer heavy capture/save to coroutine to avoid spawn-burst stalls/crashes during war/wave spawns.
-                BeginCaptureStateWhenReady(ownerUid, record, character, initialDelay: 1.5f);
+                BeginCaptureStateWhenReady(record, character, initialDelay: 1.5f);
             }
             catch (Exception ex)
             {
@@ -144,29 +213,10 @@ namespace OutwardGameSettings.Managers
 #if DEBUG
                 OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@MarkDead uid='{spawnedCharacterUid}' owner='{ownerUid}' scene='{sceneName}'");
 #endif
-                SaveSceneForCharacter(ownerUid, sceneName);
             }
             catch (Exception ex)
             {
                 OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@MarkDead failed uid='{spawnedCharacterUid}': {ex.Message}");
-#if DEBUG
-                OutwardGameSettings.LogMessage(ex.ToString());
-#endif
-            }
-        }
-
-        public void SaveCurrentCharacter()
-        {
-            try
-            {
-                if (!TryResolveOwnerUid(out string characterUid))
-                    return;
-
-                SaveForCharacter(characterUid);
-            }
-            catch (Exception ex)
-            {
-                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@SaveCurrentCharacter failed: {ex.Message}");
 #if DEBUG
                 OutwardGameSettings.LogMessage(ex.ToString());
 #endif
@@ -224,7 +274,6 @@ namespace OutwardGameSettings.Managers
             try
             {
                 LoadCurrentCharacterIfNeeded();
-                BeginPeriodicSave();
                 BeginRespawnForCurrentScene();
             }
             catch (Exception ex)
@@ -330,7 +379,7 @@ namespace OutwardGameSettings.Managers
                 bool normalized = MergeSceneRecordsFromDisk(sceneName, data);
                 _loadedSceneNames.Add(sceneName);
                 if (normalized)
-                    SaveSceneForCharacter(characterUid, sceneName);
+                    MarkSceneDirty(sceneName);
 #if DEBUG
                 OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@EnsureSceneLoaded uid='{characterUid}' scene='{sceneName}' recordsInMemory={CountRecordsForScene(sceneName)} normalized={normalized}");
 #endif
@@ -389,47 +438,6 @@ namespace OutwardGameSettings.Managers
             return normalized;
         }
 
-        private void BeginPeriodicSave()
-        {
-            try
-            {
-                MonoBehaviour runner = EnemyWaveManager.Instance;
-                if (runner == null)
-                    return;
-
-                if (_periodicSaveCoroutine != null)
-                    runner.StopCoroutine(_periodicSaveCoroutine);
-
-                _periodicSaveCoroutine = runner.StartCoroutine(PeriodicSaveRoutine());
-            }
-            catch (Exception ex)
-            {
-                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@BeginPeriodicSave failed: {ex.Message}");
-#if DEBUG
-                OutwardGameSettings.LogMessage(ex.ToString());
-#endif
-            }
-        }
-
-        private IEnumerator PeriodicSaveRoutine()
-        {
-            while (true)
-            {
-                yield return new WaitForSeconds(30f);
-                try
-                {
-                    SaveCurrentCharacter();
-                }
-                catch (Exception ex)
-                {
-                    OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@PeriodicSaveRoutine failed: {ex.Message}");
-#if DEBUG
-                    OutwardGameSettings.LogMessage(ex.ToString());
-#endif
-                }
-            }
-        }
-
         private void OnUnitySceneUnloaded(Scene scene)
         {
             try
@@ -443,14 +451,10 @@ namespace OutwardGameSettings.Managers
                     return;
                 }
 
-                string sceneName = scene.name;
-                if (string.IsNullOrEmpty(sceneName))
-                    return;
-
+                // Capture what is still alive into memory so the next explicit save writes current
+                // state. Scene unload is not a save point: the file is only written by SaveForCharacter.
                 CaptureLiveCharacterStates();
                 PruneInvalidRecords();
-                SaveSceneForCharacter(characterUid, sceneName);
-                ReleaseSceneFromMemory(sceneName);
             }
             catch (Exception ex)
             {
@@ -486,10 +490,8 @@ namespace OutwardGameSettings.Managers
                 OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@RespawnCurrentSceneRoutine scene='{sceneName}' records={sceneRecords.Count} totalLoaded={_recordsByUid.Count}");
 #endif
 
-                bool changed = false;
                 foreach (EnemySpawnRecord record in sceneRecords)
                 {
-                    bool recordChanged = false;
                     bool shouldYield = false;
                     try
                     {
@@ -497,7 +499,6 @@ namespace OutwardGameSettings.Managers
                         {
                             if (record != null && !string.IsNullOrEmpty(record.SpawnedCharacterUID))
                                 _recordsByUid.Remove(record.SpawnedCharacterUID); _sceneByUid.Remove(record.SpawnedCharacterUID);
-                            recordChanged = true;
                             goto NextRecord;
                         }
 
@@ -508,7 +509,6 @@ namespace OutwardGameSettings.Managers
                             if (IsCharacterDead(existing))
                             {
                                 _recordsByUid.Remove(record.SpawnedCharacterUID); _sceneByUid.Remove(record.SpawnedCharacterUID);
-                                recordChanged = true;
                             }
 #if DEBUG
                             else
@@ -550,7 +550,6 @@ namespace OutwardGameSettings.Managers
 
                         BindDeathHandler(enemy.Character);
                         EnemyWaveManager.Instance.StartCoroutine(ApplyStateWhenReady(record, enemy.Character));
-                        recordChanged = true;
                         shouldYield = true;
                     }
                     catch (Exception ex)
@@ -562,17 +561,11 @@ namespace OutwardGameSettings.Managers
                     }
 
                 NextRecord:
-                    if (recordChanged)
-                        changed = true;
-
                     if (shouldYield)
                         yield return new WaitForSeconds(0.2f);
                     else
                         yield return null;
                 }
-
-                if (changed)
-                    SaveSceneForCharacter(ownerUid, sceneName);
             }
             finally
             {
@@ -713,8 +706,6 @@ namespace OutwardGameSettings.Managers
                     EnemyAnimationFixHelper.Schedule(character, $"restore:{uid}");
                     EnemySpawnStateService.Capture(record, character);
                     MarkSceneDirty(SceneOf(uid));
-                    if (TryResolveOwnerUid(out string ownerUid))
-                        SaveSceneForCharacter(ownerUid, SceneOf(uid));
 #if DEBUG
                     OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ApplyStateWhenReady end uid='{uid}' scene='{SceneOf(uid)}'");
 #endif
@@ -729,7 +720,7 @@ namespace OutwardGameSettings.Managers
             }
         }
 
-        private void BeginCaptureStateWhenReady(string ownerUid, EnemySpawnRecord record, Character character, float initialDelay)
+        private void BeginCaptureStateWhenReady(EnemySpawnRecord record, Character character, float initialDelay)
         {
             try
             {
@@ -744,7 +735,7 @@ namespace OutwardGameSettings.Managers
                     return;
 
                 _captureCoroutinesRunning.Add(record.SpawnedCharacterUID);
-                runner.StartCoroutine(CaptureStateWhenReady(ownerUid, record, character, initialDelay));
+                runner.StartCoroutine(CaptureStateWhenReady(record, character, initialDelay));
             }
             catch (Exception ex)
             {
@@ -756,7 +747,7 @@ namespace OutwardGameSettings.Managers
             }
         }
 
-        private IEnumerator CaptureStateWhenReady(string ownerUid, EnemySpawnRecord record, Character character, float initialDelay)
+        private IEnumerator CaptureStateWhenReady(EnemySpawnRecord record, Character character, float initialDelay)
         {
             string uid = record?.SpawnedCharacterUID;
             try
@@ -801,10 +792,6 @@ namespace OutwardGameSettings.Managers
 
                     EnemySpawnStateService.Capture(record, character);
                     MarkSceneDirty(SceneOf(uid));
-                    if (!string.IsNullOrEmpty(ownerUid))
-                        SaveSceneForCharacter(ownerUid, SceneOf(uid));
-                    else
-                        SaveCurrentCharacter();
 
 #if DEBUG
                     OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@CaptureStateWhenReady captured uid='{uid}' scene='{SceneOf(uid)}' ready={ready}");
@@ -982,45 +969,6 @@ namespace OutwardGameSettings.Managers
             }
         }
 
-        private void ReleaseSceneFromMemory(string sceneName)
-        {
-            try
-            {
-                if (string.IsNullOrEmpty(sceneName))
-                    return;
-
-                string activeScene = SceneManagerHelper.ActiveSceneName;
-                if (string.Equals(activeScene, sceneName, StringComparison.OrdinalIgnoreCase))
-                    return;
-
-                List<string> toRemove = _recordsByUid.Values
-                    .Where(r => r != null && string.Equals(SceneOf(r.SpawnedCharacterUID), sceneName, StringComparison.OrdinalIgnoreCase))
-                    .Select(r => r.SpawnedCharacterUID)
-                    .Where(uid => !string.IsNullOrEmpty(uid))
-                    .ToList();
-
-                foreach (string uid in toRemove)
-                {
-                    _recordsByUid.Remove(uid); _sceneByUid.Remove(uid);
-                    _deathHandlers.Remove(uid);
-                    _captureCoroutinesRunning.Remove(uid);
-                }
-
-                _loadedSceneNames.Remove(sceneName);
-                _dirtySceneNames.Remove(sceneName);
-#if DEBUG
-                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ReleaseSceneFromMemory scene='{sceneName}' removed={toRemove.Count}");
-#endif
-            }
-            catch (Exception ex)
-            {
-                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ReleaseSceneFromMemory failed scene='{sceneName}': {ex.Message}");
-#if DEBUG
-                OutwardGameSettings.LogMessage(ex.ToString());
-#endif
-            }
-        }
-
         private List<string> GetLoadedOrTrackedSceneNames()
         {
             HashSet<string> scenes = new HashSet<string>(_loadedSceneNames, StringComparer.OrdinalIgnoreCase);
@@ -1137,7 +1085,9 @@ namespace OutwardGameSettings.Managers
                 AIType = source.AIType,
                 ScaleX = source.ScaleX,
                 ScaleY = source.ScaleY,
-                ScaleZ = source.ScaleZ
+                ScaleZ = source.ScaleZ,
+                DefensiveStats = source.DefensiveStats?.Clone(),
+                Visuals = source.Visuals?.Clone()
             };
         }
 

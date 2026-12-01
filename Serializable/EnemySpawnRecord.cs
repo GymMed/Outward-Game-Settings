@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using OutwardGameSettings.Utility.Enemies.Defense.Stats;
 
 namespace OutwardGameSettings.Serializable
 {
@@ -33,6 +34,13 @@ namespace OutwardGameSettings.Serializable
 
         // Restore metadata. Missing in old saves -> defaults.
         public string AIType;
+
+        /// <summary>Defensive stats assigned to this enemy; restored via shared applier.</summary>
+        public EnemyDefensiveStats DefensiveStats = new EnemyDefensiveStats();
+
+        /// <summary>Model visuals assigned at spawn. Null for legacy records; restore falls back to template visuals.</summary>
+        public EnemySpawnVisualState Visuals;
+
         public float ScaleX = 1f;
         public float ScaleY = 1f;
         public float ScaleZ = 1f;

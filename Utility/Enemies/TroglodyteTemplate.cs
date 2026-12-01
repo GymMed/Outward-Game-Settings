@@ -1,6 +1,8 @@
 using OutwardGameSettings.Managers;
 using OutwardGameSettings.Utility.Enemies.AI;
 using OutwardGameSettings.Utility.Enemies.Data;
+using OutwardGameSettings.Utility.Enemies.Defense.Stats;
+using OutwardGameSettings.Utility.Enemies.Visuals;
 using OutwardGameSettings.Utility.Enums;
 using SideLoader;
 using System;
@@ -103,7 +105,7 @@ namespace OutwardGameSettings.Utility.Enemies
             }
         }
 
-        public int SpawnTrogOfType(TroglodyteTypes type, int forPrice = 0, string characterUid = null)
+        public int SpawnTrogOfType(TroglodyteTypes type, int forPrice = 0, string characterUid = null, EnemyDefensiveStats defensiveStats = null)
         {
             int unusedMoney = forPrice;
 
@@ -115,7 +117,9 @@ namespace OutwardGameSettings.Utility.Enemies
                 }
 
                 Template.Health = typeData.Health;
-                Template.Chest_ID = typeData.ArmorId;
+                ApplyTroglodyteArmor(typeData);
+                // shared applier; explicit override wins, then type-data profile, then built defaults.
+                ApplyDefensiveStats(defensiveStats ?? typeData.DefensiveStats ?? BuildTrogDefensiveStats(type, typeData));
 
                 if (Template.Weapon_ID == null)
                 {
@@ -137,7 +141,7 @@ namespace OutwardGameSettings.Utility.Enemies
             return unusedMoney;
         }
 
-        public void SpawnTrogOfType(TroglodyteTypes type, string characterUid = null)
+        public void SpawnTrogOfType(TroglodyteTypes type, string characterUid = null, EnemyDefensiveStats defensiveStats = null)
         {
             try
             {
@@ -147,7 +151,9 @@ namespace OutwardGameSettings.Utility.Enemies
                 }
 
                 Template.Health = typeData.Health;
-                Template.Chest_ID = typeData.ArmorId;
+                ApplyTroglodyteArmor(typeData);
+                // shared applier; explicit override wins, then type-data profile, then built defaults.
+                ApplyDefensiveStats(defensiveStats ?? typeData.DefensiveStats ?? BuildTrogDefensiveStats(type, typeData));
 
                 if (Template.Weapon_ID == null)
                 {
@@ -166,6 +172,40 @@ namespace OutwardGameSettings.Utility.Enemies
             {
                 OutwardGameSettings.LogMessage($"TroglodyteTemplate@SpawnTrogOfType: {e.Message}");
             }
+        }
+
+        private void ApplyTroglodyteArmor(TroglodyteTypeData typeData)
+        {
+            // Troglodyte cosmetic armors are Head-slot equipment. SideLoader.TryEquipItem uses the
+            // item's own EquipSlot, but the template field must still be the matching one.
+            if (typeData.ArmorId.HasValue && typeData.ArmorId.Value > 0)
+                Template.Helmet_ID = typeData.ArmorId.Value;
+        }
+
+        private static EnemyDefensiveStats BuildTrogDefensiveStats(TroglodyteTypes type, TroglodyteTypeData typeData)
+        {
+            // Reusable per-type defaults (SOLID OCP). Developer can override via TroglodyteTypeData.DefensiveStats
+            // or SpawnTrogOfType(..., overrideStats). 'no extra bandit stats' analogy; trog stats explicit.
+            var s = new EnemyDefensiveStats { Health = typeData.Health, HealthRegen = 5f };
+            switch (type)
+            {
+                case TroglodyteTypes.Simple:
+                    s.Resistances.Decay = 40f; s.Resistances.Electric = -40f; break;
+                case TroglodyteTypes.Mana:
+                    s.Resistances.Ethereal = 40f; s.Resistances.Decay = 40f; s.Resistances.Electric = -40f; s.ImpactResist = 10f; break;
+                case TroglodyteTypes.Armored:
+                    s.Resistances.Physical = 20f; s.Resistances.Decay = 40f; s.Resistances.Electric = -40f; s.ImpactResist = 30f; s.Protection = 9f; break;
+                case TroglodyteTypes.Knight:
+                    s.Resistances.Physical = 35f; s.Resistances.Decay = 40f; s.Resistances.Electric = -40f; s.ImpactResist = 30f; break;
+                case TroglodyteTypes.Grenadier:
+                    s.Resistances.Decay = 40f; s.Resistances.Electric = -40f; s.ImpactResist = 10f; break;
+                case TroglodyteTypes.Annoying:
+                    s.Resistances.Decay = 100f; s.Resistances.Electric = -40f;
+                    s.StatusImmunity.Add("Poison"); s.StatusImmunity.Add("Bleeding"); s.StatusImmunity.Add("Burning"); break;
+                case TroglodyteTypes.Archmage:
+                    s.Resistances.Ethereal = 40f; s.Resistances.Decay = 40f; s.Resistances.Electric = -40f; s.ImpactResist = 25f; break;
+            }
+            return s;
         }
 
         public void AddGrenadierAI()
@@ -222,18 +262,13 @@ namespace OutwardGameSettings.Utility.Enemies
         public override void ApplyStats()
         {
             Template.HealthRegen = 5;
+            ApplyDefensiveStats();
         }
 
         public override void ApplyCharacterVisuals()
         {
-            if (this.VisualData != null)
-            {
-                Template.CharacterVisualsData = VisualData;
-                return;
-            }
-
-            VisualData = new SL_Character.VisualData();
-            VisualData.SkinIndex = -999;
+            if (VisualData == null || VisualData.SkinIndex != HumanVisualsFactory.TroglodyteSkinIndex)
+                VisualData = HumanVisualsFactory.CreateTroglodyte();
 
             Template.CharacterVisualsData = VisualData;
         }

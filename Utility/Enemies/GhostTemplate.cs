@@ -1,4 +1,5 @@
 using OutwardGameSettings.Managers;
+using OutwardGameSettings.Utility.Enemies.Defense.Stats;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,10 +18,13 @@ namespace OutwardGameSettings.Utility.Enemies
             SpawnOrReset(characterUid);
         }
 
+        public override EnemyDefensiveStats DefensiveStats
+            => GhostDefensiveStats.Create();
+
         public override void ApplyStats()
         {
-            Template.Health = 175;
-            Template.HealthRegen = 5;
+            // Shared applier; no per-template duplicate stat assignment.
+            ApplyDefensiveStats();
         }
 
         public override void ApplyEquipment(int forPriceAmount = 0)

@@ -1,9 +1,8 @@
 ﻿using OutwardGameSettings.Utility.Enemies.Data;
+using OutwardGameSettings.Utility.Enemies.Defense.Stats;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace OutwardGameSettings.Utility.Enums
 {
@@ -34,15 +33,99 @@ namespace OutwardGameSettings.Utility.Enums
 
     public static class TroglodyteTypesHelper
     {
+        /// <summary>
+        /// Type -> data catalog. DefensiveStats are the per-type wiki defaults (damage/impact
+        /// resistances, immunities). Health/WeaponId/ArmorId remain the type data; armor stats
+        /// still come from the equipped Armor piece (no double-counting).
+        /// </summary>
         public static readonly Dictionary<TroglodyteTypes, TroglodyteTypeData> types = new()
         {
-            { TroglodyteTypes.Simple, new(90, 2130080) },//2130083
-            { TroglodyteTypes.Mana, new(200, 2150040, 3900000) },
-            { TroglodyteTypes.Armored, new(225, 2140050, 3900001) },
-            { TroglodyteTypes.Knight, new(275, 2130081, 3900002) },//2130084
-            { TroglodyteTypes.Grenadier, new(120, 2140050, 3900003) },
-            { TroglodyteTypes.Annoying, new(125, 2140051, 3900004) },
-            { TroglodyteTypes.Archmage, new(300, 2150041, 3900005) },
+            {
+                TroglodyteTypes.Simple,
+                new TroglodyteTypeData(90, 2130080)
+                {
+                    // no armor; resistances are intrinsic to the trog type
+                    DefensiveStats = new EnemyDefensiveStats
+                    {
+                        Health = 90f,
+                        Resistances = { Decay = 40f, Electric = -40f },
+                    },
+                }
+            },//2130083
+            {
+                TroglodyteTypes.Mana,
+                new TroglodyteTypeData(200, 2150040, 3900000)
+                {
+                    DefensiveStats = new EnemyDefensiveStats
+                    {
+                        Health = 200f,
+                        ImpactResist = 10f,
+                        Resistances = { Ethereal = 40f, Decay = 40f, Electric = -40f },
+                    },
+                }
+            },
+            {
+                TroglodyteTypes.Armored,
+                new TroglodyteTypeData(225, 2140050, 3900001)
+                {
+                    DefensiveStats = new EnemyDefensiveStats
+                    {
+                        Health = 225f,
+                        ImpactResist = 30f,
+                        Protection = 9f,
+                        Resistances = { Physical = 20f, Decay = 40f, Electric = -40f },
+                    },
+                }
+            },
+            {
+                TroglodyteTypes.Knight,
+                new TroglodyteTypeData(275, 2130081, 3900002)
+                {
+                    DefensiveStats = new EnemyDefensiveStats
+                    {
+                        Health = 275f,
+                        ImpactResist = 30f,
+                        Resistances = { Physical = 35f, Decay = 40f, Electric = -40f },
+                    },
+                }
+            },//2130084
+            {
+                TroglodyteTypes.Grenadier,
+                new TroglodyteTypeData(120, 2140050, 3900003)
+                {
+                    DefensiveStats = new EnemyDefensiveStats
+                    {
+                        Health = 120f,
+                        ImpactResist = 10f,
+                        Resistances = { Decay = 40f, Electric = -40f },
+                    },
+                }
+            },
+            {
+                TroglodyteTypes.Annoying,
+                new TroglodyteTypeData(125, 2140051, 3900004)
+                {
+                    DefensiveStats = new EnemyDefensiveStats
+                    {
+                        Health = 125f,
+                        ImpactResist = 0f,
+                        Resistances = { Decay = 100f, Electric = -40f },
+                        StatusImmunity = StatusImmunity.From("Poison", "Bleeding", "Burning"),
+                    },
+                }
+            },
+            {
+                TroglodyteTypes.Archmage,
+                new TroglodyteTypeData(300, 2150041, 3900005)
+                {
+                    DefensiveStats = new EnemyDefensiveStats
+                    {
+                        Health = 300f,
+                        ImpactResist = 25f,
+                        Resistances = { Ethereal = 40f, Decay = 40f, Electric = -40f },
+                    },
+                }
+            },
         };
     }
 }

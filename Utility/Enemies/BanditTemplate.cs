@@ -112,39 +112,6 @@ namespace OutwardGameSettings.Utility.Enemies
         }
 
 
-        public override void ApplyCharacterVisuals()
-        {
-            if (this.VisualData != null)
-            {
-                Template.CharacterVisualsData = VisualData;
-                return;
-            }
-
-            VisualData = new SL_Character.VisualData();
-
-            int randomRace = UnityEngine.Random.Range(0, RacesHelper.races.Count);
-
-            VisualData.SkinIndex = randomRace;
-
-            int randomGender = UnityEngine.Random.Range(0, 2);
-
-            RacesHelper.races.TryGetValue((Races)randomRace, out RaceData race);
-
-            VisualData.Gender = (Character.Gender)randomGender;
-            GenderData raceGenderData = race.GetGender((Character.Gender)randomGender);
-
-            int randomHairStyle = UnityEngine.Random.Range(0, raceGenderData.TotalHairStyles);
-            VisualData.HairStyleIndex = randomHairStyle;
-
-            int randomHairColor = UnityEngine.Random.Range(0, raceGenderData.TotalHairColors);
-            VisualData.HairColorIndex = randomHairColor;
-
-            int randomHeadVariation = UnityEngine.Random.Range(0, raceGenderData.TotalHeadVariations);
-            VisualData.HeadVariationIndex = randomHeadVariation;
-
-            Template.CharacterVisualsData = VisualData;
-        }
-
         public override void ApplyEquipment(int forPriceAmount = 0)
         {
             if(Template.Helmet_ID == null &&

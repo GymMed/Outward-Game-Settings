@@ -2,8 +2,13 @@ using OutwardGameSettings.Managers;
 using OutwardGameSettings.Serializable;
 using OutwardGameSettings.Utility.Enemies.AI;
 using OutwardGameSettings.Utility.Enemies.Data;
+using OutwardGameSettings.Utility.Enemies.Equipment;
+using OutwardGameSettings.Utility.Enemies.Visuals;
 using OutwardGameSettings.Utility.Enums;
 using OutwardGameSettings.Utility.Enemies.Fixers;
+using OutwardGameSettings.Utility.Enemies.Defense.Application;
+using OutwardGameSettings.Utility.Enemies.Defense.Interfaces;
+using OutwardGameSettings.Utility.Enemies.Defense.Stats;
 using OutwardGameSettings.Utility.Enemies.Restore;
 using OutwardGameSettings.Utility.Enemies.Restore.Gates;
 using OutwardGameSettings.Utility.Enemies.Restore.Policies;
@@ -75,14 +80,25 @@ namespace OutwardGameSettings.Utility.Enemies
 
             Template.Scale = GetRestoreScale(record);
 
-            if (record.MaxHealth > 0f)
+            if (record.Visuals != null)
+                VisualData = record.Visuals.ToSideLoaderVisualData();
+
+            ApplyRestoreEquipment(record);
+
+            // Restore stats assigned too: apply saved defensive stats via shared applier.
+            if (record.DefensiveStats != null)
+                ApplyDefensiveStats(record.DefensiveStats);
+
+            // The assigned profile is the real max health; record.MaxHealth is the base value that
+            // ApplyVitals writes back to BaseMaxHealth. Taking the larger keeps both correct and
+            // prevents a stale base value from clobbering the restored profile.
+            float restoredHealth = Mathf.Max(record.MaxHealth, record.DefensiveStats?.Health ?? 0f);
+            if (restoredHealth > 0f)
             {
-                int maxHealth = Mathf.Max(1, Mathf.RoundToInt(record.MaxHealth));
+                int maxHealth = Mathf.Max(1, Mathf.RoundToInt(restoredHealth));
                 Template.Health = maxHealth;
                 Health = maxHealth;
             }
-
-            ApplyRestoreEquipment(record);
 
             // Restored skills are applied exactly once by EnemySpawnStateService.ApplySkillsCoroutine.
             // Keeping them out of SkillsIds stops EnemySkillsManager.SetSkill from generating a
@@ -134,16 +150,20 @@ namespace OutwardGameSettings.Utility.Enemies
 
             if (IsRestoreSpawn)
             {
-                if (VisualData != null)
-                    Template.CharacterVisualsData = VisualData;
+                // Restore path: scale was already applied to Template in PrepareRestoreSpawn (GetRestoreScale).
+                // Saved visuals are re-applied here; ApplyCharacterVisuals provides a template fallback
+                // (troglodyte -999 / human) so CharacterVisualsData is never null before Spawn.
+                ApplyCharacterVisuals();
+                ApplyVisuals();
                 ApplyRestoreStats();
             }
             else
             {
-                ApplyCharacterVisuals();
+                ApplyCharacterVisuals();      // derived classes populate VisualData (virtual)
                 ApplyRandomCharacterScale();
                 ApplyEquipment();
                 ApplyStats();
+                ApplyVisuals();               // shared application of VisualData via policy
             }
 
             Template.LootableOnDeath = true;
@@ -156,7 +176,10 @@ namespace OutwardGameSettings.Utility.Enemies
                 // Running the original EnemySkillsManager here too would generate a second copy
                 // and add duplicate AICSkillAvailable/AIEUseSkill pairs to the AI combat state.
                 if (restoreSpawn)
+                {
+                    TemplateEquipmentReconciler.EquipMissing(spawningChar, Template);
                     return;
+                }
 
                 AddTypeNeeds();
                 EnemyWaveManager.Instance.StartCoroutine(AddSkills(false));
@@ -263,10 +286,19 @@ namespace OutwardGameSettings.Utility.Enemies
                 Template.Health = 100;
 
             Template.HealthRegen = 5;
+
+            // Shared defensive stats (virtual + DI); derived templates override ApplyDefensiveStats/DefensiveStats.
+            ApplyDefensiveStats();
         }
 
         protected virtual void ApplyRestoreStats()
         {
+            if (Template == null)
+                return;
+
+            // Restore works for stats assigned too: defensive stats were already applied to the
+            // Template from the record in PrepareRestoreSpawn (shared applier). Do NOT re-apply the
+            // template's base DefensiveStats here — that would clobber the saved values on reload.
             if (Template.Health == null && Health != null)
                 Template.Health = Health;
 
@@ -276,11 +308,17 @@ namespace OutwardGameSettings.Utility.Enemies
 
         public virtual void ApplyCharacterVisuals()
         {
-            if (VisualData != null)
-            {
-                Template.CharacterVisualsData = VisualData;
-                return;
-            }
+            if (VisualData == null)
+                VisualData = HumanVisualsFactory.CreateRandomHuman();
+
+            Template.CharacterVisualsData = VisualData;
+        }
+
+        /// <summary>Shared visual application point. Used by both spawn and restore paths so model
+        /// restoration is independent of Weapon_ID/equipment. Never strips the original model.</summary>
+        public virtual void ApplyVisuals()
+        {
+            ModelVisualsPolicy?.ApplyVisuals(Template, VisualData);
         }
 
         public virtual void ApplyRandomCharacterScale()
@@ -329,59 +367,100 @@ namespace OutwardGameSettings.Utility.Enemies
         /// <summary>Armor selection policy (DIP, OCP). Default no exclusions; BanditTemplate overrides.</summary>
         public virtual IArmorSelectionPolicy ArmorSelectionPolicy => NullArmorPolicy.Instance;
 
+        /// <summary>Shared defensive-stat applier (DIP). Replaces per-template hand-setting.</summary>
+        public IDefensiveStatsApplier DefensiveStatsApplier { get; set; } = new SideLoaderDefensiveStatsApplier();
+
+        /// <summary>Defensive stats for this template; override in derived templates. No extra bandit stats.</summary>
+        public virtual EnemyDefensiveStats DefensiveStats => null;
+
+        /// <summary>Applies model visuals independently of equipment/Weapon_ID (DIP). Never strips the model.</summary>
+        public IModelVisualsPolicy ModelVisualsPolicy { get; set; } = Defense.Application.ModelVisualsPolicy.Instance;
+
+        /// <summary>Reconciles saved equipment slots against the template original (DIP). Keeps original on rejection.</summary>
+        public IEquipmentReconciler EquipmentReconciler { get; set; } = new DefaultEquipmentReconciler();
+
+        /// <summary>Single shared entry point. Same stats applying on each template -> virtual + DI.</summary>
+        public virtual void ApplyDefensiveStats(EnemyDefensiveStats stats = null)
+        {
+            if (Template == null) return;
+            EnemyDefensiveStats profile = stats ?? DefensiveStats;
+            // No-op profile: don't clobber ApplyStats Health/HealthRegen.
+            if (profile == null) return;
+            DefensiveStatsApplier.Apply(Template, profile);
+        }
+
         protected virtual void ApplyRestoreEquipmentSlot(int slotId, int itemId)
         {
-            if (Template == null || itemId <= 0)
+            if (Template == null)
                 return;
 
             EquipmentSlot.EquipmentSlotIDs slot = (EquipmentSlot.EquipmentSlotIDs)slotId;
 
-            // Part-1 gate: restoring that weapon/equipment is certain type + slot-compatible.
-            Item prefab = null;
-            try { prefab = ResourcesPrefabManager.Instance?.GetItemPrefab(itemId.ToString()); }
-            catch (Exception ex) { LogService.LogException(ex, $"GetItemPrefab threw itemId={itemId}"); }
-
-            EquipmentRestoreDecision restoreDecision = EquipmentRestoreGate.Evaluate(new EquipmentRestoreContext
+            // Reconcile saved entry against the template original. Keep the original on rejection
+            // so Weapon_ID / armor / model are never stripped or destroyed.
+            int? templateItemId = TemplateSlotItemId(slot);
+            int? reconciled = EquipmentReconciler.ReconcileSlot(slotId, templateItemId, itemId);
+            if (!reconciled.HasValue)
             {
-                Slot = slot,
-                ItemId = itemId,
-                RecordUid = null,
-                Character = null, // template-time; runtime re-checks on generated instance
-                Equipment = prefab as Equipment,
-                Prefab = prefab
-            });
-
-            if (!restoreDecision.Allowed)
-            {
-                LogService.LogError($"cannot restore equipment slot={slot} itemId={itemId} name='{Name}'; skipping: {restoreDecision.Reason}");
+#if DEBUG
+                OutwardGameSettings.LogMessage($"EnemyTemplate@ApplyRestoreEquipmentSlot slot={slot} saved itemId={itemId} disallowed; keeping template original name='{Name}'");
+#endif
                 return;
             }
+
+            int applyId = reconciled.Value;
+            if (applyId == templateItemId)
+                return; // nothing changed
 
             switch (slot)
             {
                 case EquipmentSlot.EquipmentSlotIDs.Helmet:
-                    Template.Helmet_ID = itemId;
+                    Template.Helmet_ID = applyId;
                     break;
                 case EquipmentSlot.EquipmentSlotIDs.Chest:
-                    Template.Chest_ID = itemId;
+                    Template.Chest_ID = applyId;
                     break;
                 case EquipmentSlot.EquipmentSlotIDs.Foot:
-                    Template.Boots_ID = itemId;
+                    Template.Boots_ID = applyId;
                     break;
                 case EquipmentSlot.EquipmentSlotIDs.Back:
-                    Template.Backpack_ID = itemId;
+                    Template.Backpack_ID = applyId;
                     break;
                 case EquipmentSlot.EquipmentSlotIDs.RightHand:
-                    Template.Weapon_ID = itemId;
+                    Template.Weapon_ID = applyId;
                     break;
                 case EquipmentSlot.EquipmentSlotIDs.LeftHand:
-                    Template.Shield_ID = itemId;
+                    Template.Shield_ID = applyId;
                     break;
                 default:
 #if DEBUG
                     OutwardGameSettings.LogMessage($"EnemyTemplate@ApplyRestoreEquipmentSlot unmapped slot={slot} itemId={itemId} name='{Name}'");
 #endif
                     break;
+            }
+        }
+
+        private int? TemplateSlotItemId(EquipmentSlot.EquipmentSlotIDs slot)
+        {
+            if (Template == null)
+                return null;
+
+            switch (slot)
+            {
+                case EquipmentSlot.EquipmentSlotIDs.Helmet:
+                    return Template.Helmet_ID;
+                case EquipmentSlot.EquipmentSlotIDs.Chest:
+                    return Template.Chest_ID;
+                case EquipmentSlot.EquipmentSlotIDs.Foot:
+                    return Template.Boots_ID;
+                case EquipmentSlot.EquipmentSlotIDs.Back:
+                    return Template.Backpack_ID;
+                case EquipmentSlot.EquipmentSlotIDs.RightHand:
+                    return Template.Weapon_ID;
+                case EquipmentSlot.EquipmentSlotIDs.LeftHand:
+                    return Template.Shield_ID;
+                default:
+                    return null;
             }
         }
 

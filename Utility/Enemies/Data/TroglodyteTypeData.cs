@@ -1,4 +1,5 @@
-﻿using System;
+﻿using OutwardGameSettings.Utility.Enemies.Defense.Stats;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -12,11 +13,15 @@ namespace OutwardGameSettings.Utility.Enemies.Data
         public int? WeaponId;
         public int? ArmorId;
 
-        public TroglodyteTypeData(int health = 100, int? weaponId = null, int? armorId = null)
+        /// <summary>Per-type defensive stats; null -> use only health. OCP.</summary>
+        public EnemyDefensiveStats DefensiveStats;
+
+        public TroglodyteTypeData(int health = 100, int? weaponId = null, int? armorId = null, EnemyDefensiveStats defensiveStats = null)
         {
             Health = health;
             WeaponId = weaponId;
             ArmorId = armorId;
+            DefensiveStats = defensiveStats;
         }
     }
 }

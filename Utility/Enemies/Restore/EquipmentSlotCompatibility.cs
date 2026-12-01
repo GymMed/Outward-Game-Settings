@@ -22,7 +22,7 @@ namespace OutwardGameSettings.Utility.Enemies.Restore
                 && Enum.IsDefined(typeof(EquipmentSlot.EquipmentSlotIDs), slot);
         }
 
-        public static bool IsSlotCompatible(Equipment equipment, EquipmentSlot.EquipmentSlotIDs slot)
+        public static bool IsSlotCompatible(global::Equipment equipment, EquipmentSlot.EquipmentSlotIDs slot)
         {
             if (equipment == null || !IsValidSlot(slot))
                 return false;

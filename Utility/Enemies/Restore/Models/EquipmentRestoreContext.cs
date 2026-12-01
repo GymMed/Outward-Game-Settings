@@ -11,7 +11,7 @@ public sealed class EquipmentRestoreContext
     public Character Character;
 
     /// <summary>Generated instance to equip; may be null when only a prefab is available.</summary>
-    public Equipment Equipment;
+    public global::Equipment Equipment;
 
     /// <summary>Prefab looked up by id; may be null if unavailable.</summary>
     public Item Prefab;
