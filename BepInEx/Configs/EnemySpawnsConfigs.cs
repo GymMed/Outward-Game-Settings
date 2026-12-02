@@ -19,6 +19,9 @@ namespace OutwardGameSettings.BepInEx.Configs
         /// </summary>
         public static ConfigEntry<bool> RestoreStoredSkills;
 
+        public static ConfigEntry<bool> PersistDeadEnemyState;
+        public static ConfigEntry<int> MaxDeadEnemyRecords;
+
         public static void Init(BaseUnityPlugin plugin)
         {
             EnableRandomEnemySpawns = plugin.Config.Bind(
@@ -54,6 +57,26 @@ namespace OutwardGameSettings.BepInEx.Configs
                 "if they cannot be attached. WARNING: certain skills, when cast without this gate, " +
                 "can cause the game to crash with no error output. Third-party mods that depend on " +
                 "OGS and provide their own skill-restore workaround can set this to false."
+            );
+
+            PersistDeadEnemyState = plugin.Config.Bind(
+                "Enemy Spawn Persistence",
+                "PersistDeadEnemyState",
+                false,
+                "Persist dead spawned enemy lootables in EnemySpawns and restore them on scene load. " +
+                "Default false. When disabled, dead enemies are removed from persistence as before."
+            );
+
+            var maxDeadDescription = new ConfigDescription(
+                "Maximum number of dead enemy records to keep per character save. When exceeded, oldest dead records are evicted when a new dead enemy is recorded. 0 disables the cap.",
+                new AcceptableValueRange<int>(0, 500)
+            );
+
+            MaxDeadEnemyRecords = plugin.Config.Bind(
+                "Enemy Spawn Persistence",
+                "MaxDeadEnemyRecords",
+                50,
+                maxDeadDescription
             );
         }
     }

@@ -41,6 +41,12 @@ namespace OutwardGameSettings.Utility.Enemies.Visuals
             return visualData;
         }
 
+        public static SL_Character.VisualData CreateBasicHuman()
+        {
+            // Default SideLoader visual data: minimal/basic appearance.
+            return new SL_Character.VisualData();
+        }
+
         public static SL_Character.VisualData CreateTroglodyte()
         {
             return new SL_Character.VisualData

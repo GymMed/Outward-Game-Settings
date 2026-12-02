@@ -1,3 +1,4 @@
+using OutwardGameSettings.BepInEx.Configs;
 using OutwardGameSettings.Serializable;
 using OutwardGameSettings.Utility.Enemies;
 using OutwardGameSettings.Utility.Enemies.Defense.Application;
@@ -208,10 +209,36 @@ namespace OutwardGameSettings.Managers
                     return;
 
                 string sceneName = SceneOf(spawnedCharacterUid);
-                _recordsByUid.Remove(spawnedCharacterUid); _sceneByUid.Remove(spawnedCharacterUid);
+                record.IsDead = true;
+                if (record.DeadRecordedAtUnix <= 0)
+                    record.DeadRecordedAtUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+                Character character = null;
+                try { character = CharacterManager.Instance?.GetCharacter(spawnedCharacterUid); } catch { character = null; }
+
+                if (character != null)
+                {
+                    try { EnemySpawnStateService.CapturePouch(record, character); } catch (Exception ex) { LogService.LogException(ex, "EnemySpawnPersistenceManager@MarkDead.CapturePouch"); }
+                    try { EnemySpawnStateService.CaptureTransform(record, character); } catch (Exception ex) { LogService.LogException(ex, "EnemySpawnPersistenceManager@MarkDead.CaptureTransform"); }
+                }
+
+                bool persistDead = IsDeadPersistenceEnabled();
+                if (!persistDead || !ShouldKeepDeadRecord(record))
+                {
+                    _recordsByUid.Remove(spawnedCharacterUid);
+                    _sceneByUid.Remove(spawnedCharacterUid);
+                }
+                else
+                {
+                    MarkSceneDirty(sceneName);
+                    EvictOldestDeadRecordsIfNeeded(protectedUid: spawnedCharacterUid);
+                    if (character != null)
+                        BeginDeadPouchCapture(record, character);
+                }
+
                 MarkSceneDirty(sceneName);
 #if DEBUG
-                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@MarkDead uid='{spawnedCharacterUid}' owner='{ownerUid}' scene='{sceneName}'");
+                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@MarkDead uid='{spawnedCharacterUid}' owner='{ownerUid}' scene='{sceneName}' persistDead={persistDead} kept={_recordsByUid.ContainsKey(spawnedCharacterUid)} pouch={record.PouchItems?.Count ?? 0}");
 #endif
             }
             catch (Exception ex)
@@ -417,7 +444,10 @@ namespace OutwardGameSettings.Managers
             {
                 try
                 {
-                    if (diskRecord == null || string.IsNullOrEmpty(diskRecord.SpawnedCharacterUID) || diskRecord.IsDead)
+                    if (diskRecord == null || string.IsNullOrEmpty(diskRecord.SpawnedCharacterUID))
+                        continue;
+
+                    if (diskRecord.IsDead && !IsDeadPersistenceEnabled())
                         continue;
 
                     EnemySpawnRecord clone = CloneRecord(diskRecord);
@@ -482,7 +512,7 @@ namespace OutwardGameSettings.Managers
                 PruneInvalidRecords();
 
                 List<EnemySpawnRecord> sceneRecords = _recordsByUid.Values
-                    .Where(r => r != null && !r.IsDead && string.Equals(SceneOf(r.SpawnedCharacterUID), sceneName, StringComparison.OrdinalIgnoreCase))
+                    .Where(r => r != null && string.Equals(SceneOf(r.SpawnedCharacterUID), sceneName, StringComparison.OrdinalIgnoreCase))
                     .OrderBy(r => r.SpawnedCharacterUID, StringComparer.OrdinalIgnoreCase)
                     .ToList();
 
@@ -505,17 +535,25 @@ namespace OutwardGameSettings.Managers
                         Character existing = CharacterManager.Instance?.GetCharacter(record.SpawnedCharacterUID);
                         if (existing != null)
                         {
-                            BindDeathHandler(existing);
                             if (IsCharacterDead(existing))
                             {
-                                _recordsByUid.Remove(record.SpawnedCharacterUID); _sceneByUid.Remove(record.SpawnedCharacterUID);
+                                record.IsDead = true;
+                                try { EnemySpawnStateService.CapturePouch(record, existing); } catch { }
+                                MarkSceneDirty(sceneName);
                             }
-#if DEBUG
-                            else
+                            else if (!record.IsDead)
                             {
+                                BindDeathHandler(existing);
+#if DEBUG
                                 OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@RespawnCurrentSceneRoutine existing alive uid='{record.SpawnedCharacterUID}' scene='{sceneName}' - skipping respawn");
-                            }
 #endif
+                            }
+                            goto NextRecord;
+                        }
+
+                        if (record.IsDead && !ShouldKeepDeadRecord(record))
+                        {
+                            _recordsByUid.Remove(record.SpawnedCharacterUID); _sceneByUid.Remove(record.SpawnedCharacterUID);
                             goto NextRecord;
                         }
 
@@ -548,8 +586,15 @@ namespace OutwardGameSettings.Managers
                             goto NextRecord;
                         }
 
-                        BindDeathHandler(enemy.Character);
-                        EnemyWaveManager.Instance.StartCoroutine(ApplyStateWhenReady(record, enemy.Character));
+                        if (record.IsDead)
+                        {
+                            EnemyWaveManager.Instance.StartCoroutine(ApplyDeadStateWhenReady(record, enemy.Character));
+                        }
+                        else
+                        {
+                            BindDeathHandler(enemy.Character);
+                            EnemyWaveManager.Instance.StartCoroutine(ApplyStateWhenReady(record, enemy.Character));
+                        }
                         shouldYield = true;
                     }
                     catch (Exception ex)
@@ -720,6 +765,92 @@ namespace OutwardGameSettings.Managers
             }
         }
 
+        private IEnumerator ApplyDeadStateWhenReady(EnemySpawnRecord record, Character character)
+        {
+            if (record == null || character == null)
+                yield break;
+
+            string uid = record.SpawnedCharacterUID;
+#if DEBUG
+            OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ApplyDeadStateWhenReady begin uid='{uid}' scene='{SceneOf(uid)}'");
+#endif
+
+            bool ready = false;
+            for (int i = 0; i < 120; i++)
+            {
+                try
+                {
+                    if (character == null)
+                        yield break;
+
+                    ready = character.Initialized && character.Inventory != null;
+                    if (ready && NetworkLevelLoader.Instance != null)
+                        ready = NetworkLevelLoader.Instance.IsOverallLoadingDone;
+                }
+                catch (Exception ex)
+                {
+                    LogService.LogException(ex, "EnemySpawnPersistenceManager@ApplyDeadStateWhenReady readiness probe failed");
+                    yield break;
+                }
+
+                if (ready)
+                    break;
+
+                yield return new WaitForSeconds(0.25f);
+            }
+
+            if (character == null)
+                yield break;
+
+            yield return new WaitForSeconds(0.5f);
+
+            IEnumerator restoreRoutine = null;
+            try
+            {
+                restoreRoutine = EnemySpawnStateService.RestoreDeadLootableCoroutine(record, character);
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, "EnemySpawnPersistenceManager@ApplyDeadStateWhenReady restore init failed");
+                yield break;
+            }
+
+            while (restoreRoutine != null)
+            {
+                bool moved;
+                object current;
+                try
+                {
+                    moved = restoreRoutine.MoveNext();
+                    current = moved ? restoreRoutine.Current : null;
+                }
+                catch (Exception ex)
+                {
+                    LogService.LogException(ex, "EnemySpawnPersistenceManager@ApplyDeadStateWhenReady restore step failed");
+                    yield break;
+                }
+
+                if (!moved)
+                    break;
+
+                yield return current;
+            }
+
+            try
+            {
+                record.IsDead = true;
+                EnemySpawnStateService.CapturePouch(record, character);
+                MarkSceneDirty(SceneOf(uid));
+#if DEBUG
+                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@ApplyDeadStateWhenReady end uid='{uid}' scene='{SceneOf(uid)}' pouch={record.PouchItems?.Count ?? 0}");
+#endif
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, "EnemySpawnPersistenceManager@ApplyDeadStateWhenReady post-capture failed");
+            }
+        }
+
         private void BeginCaptureStateWhenReady(EnemySpawnRecord record, Character character, float initialDelay)
         {
             try
@@ -812,6 +943,69 @@ namespace OutwardGameSettings.Managers
             }
         }
 
+        private void BeginDeadPouchCapture(EnemySpawnRecord record, Character character)
+        {
+            try
+            {
+                if (record == null || character == null || string.IsNullOrEmpty(record.SpawnedCharacterUID))
+                    return;
+
+                MonoBehaviour runner = EnemyWaveManager.Instance;
+                if (runner == null)
+                    return;
+
+                runner.StartCoroutine(CaptureDeadPouchWhenReady(record, character));
+            }
+            catch (Exception ex)
+            {
+                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@BeginDeadPouchCapture failed uid='{record?.SpawnedCharacterUID}': {ex.Message}");
+#if DEBUG
+                OutwardGameSettings.LogMessage(ex.ToString());
+#endif
+            }
+        }
+
+        private IEnumerator CaptureDeadPouchWhenReady(EnemySpawnRecord record, Character character)
+        {
+            string uid = record?.SpawnedCharacterUID;
+            if (record == null || character == null)
+                yield break;
+
+            yield return new WaitForSeconds(1.0f);
+
+            if (character == null || !record.IsDead)
+                yield break;
+
+            try
+            {
+                if (!IsDeadPersistenceEnabled() || !ShouldKeepDeadRecord(record))
+                    yield break;
+
+                List<EnemySpawnPouchItem> previous = record.PouchItems?.Select(ClonePouchItem).Where(i => i != null).ToList() ?? new List<EnemySpawnPouchItem>();
+                EnemySpawnStateService.CapturePouch(record, character);
+
+                bool hasNewItems = record.PouchItems != null && record.PouchItems.Count > 0;
+                bool hadItems = previous.Count > 0;
+                if (!hasNewItems && hadItems)
+                {
+                    // Avoid overwriting a previously captured pouch with an empty read during death settle/loot timing.
+                    record.PouchItems = previous;
+                }
+
+                MarkSceneDirty(SceneOf(uid));
+#if DEBUG
+                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@CaptureDeadPouchWhenReady uid='{uid}' pouch={record.PouchItems?.Count ?? 0} hadItems={hadItems} hasNewItems={hasNewItems}");
+#endif
+            }
+            catch (Exception ex)
+            {
+                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@CaptureDeadPouchWhenReady failed uid='{uid}': {ex.Message}");
+#if DEBUG
+                OutwardGameSettings.LogMessage(ex.ToString());
+#endif
+            }
+        }
+
         public void BindDeathHandler(Character character)
         {
             try
@@ -848,7 +1042,7 @@ namespace OutwardGameSettings.Managers
             {
                 try
                 {
-                    if (record == null || record.IsDead || string.IsNullOrEmpty(record.SpawnedCharacterUID))
+                    if (record == null || string.IsNullOrEmpty(record.SpawnedCharacterUID))
                         continue;
 
                     Character character = CharacterManager.Instance?.GetCharacter(record.SpawnedCharacterUID);
@@ -857,11 +1051,25 @@ namespace OutwardGameSettings.Managers
 
                     if (IsCharacterDead(character))
                     {
-                        string sceneName = SceneOf(record.SpawnedCharacterUID);
-                        _recordsByUid.Remove(record.SpawnedCharacterUID); _sceneByUid.Remove(record.SpawnedCharacterUID);
-                        _deathHandlers.Remove(record.SpawnedCharacterUID);
-                        _captureCoroutinesRunning.Remove(record.SpawnedCharacterUID);
-                        MarkSceneDirty(sceneName);
+                        record.IsDead = true;
+                        if (record.DeadRecordedAtUnix <= 0)
+                            record.DeadRecordedAtUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+                        try { EnemySpawnStateService.CapturePouch(record, character); } catch (Exception ex) { LogService.LogException(ex, "EnemySpawnPersistenceManager@CaptureLiveCharacterStates.CapturePouch"); }
+                        try { EnemySpawnStateService.CaptureTransform(record, character); } catch (Exception ex) { LogService.LogException(ex, "EnemySpawnPersistenceManager@CaptureLiveCharacterStates.CaptureTransform"); }
+
+                        if (!ShouldKeepDeadRecord(record))
+                        {
+                            string sceneName = SceneOf(record.SpawnedCharacterUID);
+                            _recordsByUid.Remove(record.SpawnedCharacterUID); _sceneByUid.Remove(record.SpawnedCharacterUID);
+                            _deathHandlers.Remove(record.SpawnedCharacterUID);
+                            _captureCoroutinesRunning.Remove(record.SpawnedCharacterUID);
+                            MarkSceneDirty(sceneName);
+                        }
+                        else
+                        {
+                            MarkSceneDirty(SceneOf(record.SpawnedCharacterUID));
+                        }
                         continue;
                     }
 
@@ -892,9 +1100,16 @@ namespace OutwardGameSettings.Managers
             foreach (KeyValuePair<string, EnemySpawnRecord> pair in _recordsByUid)
             {
                 EnemySpawnRecord record = pair.Value;
-                if (record == null || string.IsNullOrEmpty(record.SpawnedCharacterUID) || record.IsDead)
+                if (record == null || string.IsNullOrEmpty(record.SpawnedCharacterUID))
                 {
                     toRemove.Add(record);
+                    continue;
+                }
+
+                if (record.IsDead)
+                {
+                    if (!ShouldKeepDeadRecord(record))
+                        toRemove.Add(record);
                     continue;
                 }
 
@@ -902,7 +1117,14 @@ namespace OutwardGameSettings.Managers
                 {
                     Character existing = CharacterManager.Instance?.GetCharacter(record.SpawnedCharacterUID);
                     if (existing != null && IsCharacterDead(existing))
-                        toRemove.Add(record);
+                    {
+                        record.IsDead = true;
+                        if (record.DeadRecordedAtUnix <= 0)
+                            record.DeadRecordedAtUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                        try { EnemySpawnStateService.CapturePouch(record, existing); } catch { }
+                        if (!ShouldKeepDeadRecord(record))
+                            toRemove.Add(record);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -941,7 +1163,8 @@ namespace OutwardGameSettings.Managers
                     return;
 
                 List<EnemySpawnRecord> sceneRecords = _recordsByUid.Values
-                    .Where(r => r != null && !r.IsDead && string.Equals(SceneOf(r.SpawnedCharacterUID), sceneName, StringComparison.OrdinalIgnoreCase))
+                    .Where(r => r != null && string.Equals(SceneOf(r.SpawnedCharacterUID), sceneName, StringComparison.OrdinalIgnoreCase))
+                    .Where(r => !r.IsDead || ShouldKeepDeadRecord(r))
                     .Select(CloneRecord)
                     .Where(r => r != null && !string.IsNullOrEmpty(r.SpawnedCharacterUID))
                     .Select(r =>
@@ -1032,6 +1255,82 @@ namespace OutwardGameSettings.Managers
             }
         }
 
+        private static bool IsDeadPersistenceEnabled()
+        {
+            try { return EnemySpawnsConfigs.PersistDeadEnemyState?.Value ?? false; }
+            catch { return false; }
+        }
+
+        private static int GetMaxDeadEnemyRecords()
+        {
+            try { return Math.Max(0, EnemySpawnsConfigs.MaxDeadEnemyRecords?.Value ?? 50); }
+            catch { return 50; }
+        }
+
+        private static bool ShouldKeepDeadRecord(EnemySpawnRecord record)
+        {
+            if (record == null)
+                return false;
+
+            return record.IsDead && IsDeadPersistenceEnabled();
+        }
+
+        private void EvictOldestDeadRecordsIfNeeded(string protectedUid = null)
+        {
+            try
+            {
+                if (!IsDeadPersistenceEnabled())
+                    return;
+
+                int maxDead = GetMaxDeadEnemyRecords();
+                if (maxDead <= 0)
+                    return;
+
+                List<EnemySpawnRecord> deadRecords = _recordsByUid.Values
+                    .Where(r => r != null && r.IsDead && !string.IsNullOrEmpty(r.SpawnedCharacterUID))
+                    .OrderBy(r => r.DeadRecordedAtUnix <= 0 ? 0L : r.DeadRecordedAtUnix)
+                    .ThenBy(r => r.SpawnedCharacterUID, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                int overflow = deadRecords.Count - maxDead;
+                if (overflow <= 0)
+                    return;
+
+                for (int i = 0; i < deadRecords.Count && overflow > 0; i++)
+                {
+                    EnemySpawnRecord dead = deadRecords[i];
+                    if (dead == null || string.IsNullOrEmpty(dead.SpawnedCharacterUID))
+                        continue;
+
+                    if (!string.IsNullOrEmpty(protectedUid)
+                        && string.Equals(dead.SpawnedCharacterUID, protectedUid, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    string uid = dead.SpawnedCharacterUID;
+                    string sceneName = SceneOf(uid);
+                    _recordsByUid.Remove(uid);
+                    _sceneByUid.Remove(uid);
+                    _deathHandlers.Remove(uid);
+                    _captureCoroutinesRunning.Remove(uid);
+                    MarkSceneDirty(sceneName);
+                    overflow--;
+
+#if DEBUG
+                    OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@EvictOldestDeadRecordsIfNeeded evicted uid='{uid}' scene='{sceneName}' deadAt={dead.DeadRecordedAtUnix}");
+#endif
+                }
+            }
+            catch (Exception ex)
+            {
+                OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@EvictOldestDeadRecordsIfNeeded failed: {ex.Message}");
+#if DEBUG
+                OutwardGameSettings.LogMessage(ex.ToString());
+#endif
+            }
+        }
+
         private static bool IsCharacterDead(Character character)
         {
             try
@@ -1078,10 +1377,12 @@ namespace OutwardGameSettings.Managers
                 EquipmentPrice = source.EquipmentPrice,
                 ScaleByPartyWealth = source.ScaleByPartyWealth,
                 IsDead = source.IsDead,
+                DeadRecordedAtUnix = source.DeadRecordedAtUnix,
                 CurrentHealth = source.CurrentHealth,
                 MaxHealth = source.MaxHealth,
                 EquippedItems = source.EquippedItems?.Select(CloneEquipment).Where(e => e != null).ToList() ?? new List<EnemySpawnEquipmentEntry>(),
                 LearnedSkillItemIds = source.LearnedSkillItemIds?.ToList() ?? new List<int>(),
+                PouchItems = source.PouchItems?.Select(ClonePouchItem).Where(i => i != null).ToList() ?? new List<EnemySpawnPouchItem>(),
                 AIType = source.AIType,
                 ScaleX = source.ScaleX,
                 ScaleY = source.ScaleY,
@@ -1100,6 +1401,18 @@ namespace OutwardGameSettings.Managers
             {
                 SlotId = source.SlotId,
                 ItemId = source.ItemId
+            };
+        }
+
+        private static EnemySpawnPouchItem ClonePouchItem(EnemySpawnPouchItem source)
+        {
+            if (source == null)
+                return null;
+
+            return new EnemySpawnPouchItem
+            {
+                ItemId = source.ItemId,
+                Quantity = source.Quantity
             };
         }
 

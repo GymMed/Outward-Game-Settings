@@ -42,7 +42,7 @@ namespace OutwardGameSettings.Utility.Enums
         {
             {
                 TroglodyteTypes.Simple,
-                new TroglodyteTypeData(90, 2130080)
+                new TroglodyteTypeData(90, 2130080, null, null, true)
                 {
                     // no armor; resistances are intrinsic to the trog type
                     DefensiveStats = new EnemyDefensiveStats

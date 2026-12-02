@@ -1,11 +1,11 @@
 using OutwardGameSettings.BepInEx.Configs;
 using OutwardGameSettings.Serializable;
-using OutwardGameSettings.Utility.Enemies.Fixers;
-using OutwardGameSettings.Utility.Enemies.Restore;
-using OutwardGameSettings.Utility.Enemies.Restore.Gates;
-using OutwardGameSettings.Utility.Enemies.Restore.Models;
-using OutwardGameSettings.Utility.Enemies.Restore.Contracts;
-using OutwardGameSettings.Utility.Logging;
+using global::OutwardGameSettings.Utility.Enemies.Fixers;
+using global::OutwardGameSettings.Utility.Enemies.Restore;
+using global::OutwardGameSettings.Utility.Enemies.Restore.Gates;
+using global::OutwardGameSettings.Utility.Enemies.Restore.Models;
+using global::OutwardGameSettings.Utility.Enemies.Restore.Contracts;
+using global::OutwardGameSettings.Utility.Logging;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -16,6 +16,9 @@ namespace OutwardGameSettings.Managers
 {
     public static class EnemySpawnStateService
     {
+        private static readonly System.Reflection.FieldInfo LoadedDeadField =
+            typeof(Character).GetField("m_loadedDead", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
         public static bool IsCharacterReady(Character character, bool requireSkills = true)
         {
             try
@@ -53,6 +56,7 @@ namespace OutwardGameSettings.Managers
                 CaptureVitals(record, character);
                 CaptureEquipment(record, character);
                 CaptureSkills(record, character);
+                CapturePouch(record, character);
 #if DEBUG
                 OutwardGameSettings.LogMessage($"EnemySpawnStateService@Capture uid='{character.UID}' scene='<unspecified>' hp={record.CurrentHealth:F1}/{record.MaxHealth:F1} eq={record.EquippedItems?.Count ?? 0} skills={record.LearnedSkillItemIds?.Count ?? 0} scale={record.ScaleX:F2},{record.ScaleY:F2},{record.ScaleZ:F2}");
 #endif
@@ -93,6 +97,14 @@ namespace OutwardGameSettings.Managers
             IEnumerator equipmentRoutine = ApplyEquipmentCoroutine(record, character);
             while (MoveNextSafe(equipmentRoutine, "equipment", record, character))
                 yield return equipmentRoutine.Current;
+
+            if (!IsAlive(character))
+                yield break;
+
+            SafeStep(() => ReapplyWeaponDropPolicy(record, character), "weapon-drop-policy", record, character);
+
+            yield return null;
+            SafeStep(() => ApplyPouch(record, character), "pouch", record, character);
 
             if (!IsAlive(character))
                 yield break;
@@ -397,6 +409,346 @@ namespace OutwardGameSettings.Managers
                 OutwardGameSettings.LogMessage(ex.ToString());
 #endif
             }
+        }
+
+        public static void MarkLoadedDead(Character character, bool value)
+        {
+            try
+            {
+                if (character == null)
+                    return;
+                LoadedDeadField?.SetValue(character, value);
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, "EnemySpawnStateService@MarkLoadedDead");
+            }
+        }
+
+        public static IEnumerator RestoreDeadLootableCoroutine(EnemySpawnRecord record, Character character)
+        {
+            if (record == null || character == null)
+                yield break;
+
+            try
+            {
+                SafeStep(() => ApplyTransform(record, character), "dead-transform", record, character);
+                yield return null;
+
+                if (character == null)
+                    yield break;
+
+                SafeStep(() => EnsureLootableOnDeath(character), "dead-lootable", record, character);
+                SafeStep(() => MarkLoadedDead(character, true), "dead-mark-loaded", record, character);
+
+                try
+                {
+                    if (!character.IsDead)
+                        character.Die(Vector3.zero, true);
+                }
+                catch (Exception ex)
+                {
+                    LogService.LogException(ex, "EnemySpawnStateService@RestoreDeadLootableCoroutine.Die");
+                }
+
+                yield return null;
+
+                SafeStep(() => EnsureLootableOnDeath(character), "dead-lootable-post", record, character);
+                SafeStep(() => ApplyPouch(record, character, clearExisting: true), "dead-pouch", record, character);
+            }
+            finally
+            {
+                // Keep record marked dead.
+                if (record != null)
+                    record.IsDead = true;
+            }
+        }
+
+        private static void EnsureLootableOnDeath(Character character)
+        {
+            try
+            {
+                if (character == null)
+                    return;
+
+                LootableOnDeath lootable = character.GetComponentInChildren<LootableOnDeath>(true);
+                if (lootable == null)
+                    lootable = character.gameObject.AddComponent<LootableOnDeath>();
+
+                lootable.m_character = character;
+                lootable.DropWeapons = false;
+                lootable.EnabledPouch = true;
+                try
+                {
+                    var wasAlive = typeof(LootableOnDeath).GetField("m_wasAlive", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+                    wasAlive?.SetValue(lootable, false);
+                }
+                catch { }
+
+                try
+                {
+                    character.Inventory?.MakeLootable(false, true, true, true);
+                }
+                catch (Exception ex)
+                {
+                    LogService.LogException(ex, "EnemySpawnStateService@EnsureLootableOnDeath.MakeLootable");
+                }
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, "EnemySpawnStateService@EnsureLootableOnDeath");
+            }
+        }
+
+        public static void CapturePouch(EnemySpawnRecord record, Character character)
+        {
+            if (record == null)
+                return;
+
+            try
+            {
+                record.PouchItems.Clear();
+                ItemContainer pouch = character?.Inventory?.Pouch;
+                if (pouch == null)
+                    return;
+
+                List<Item> items = pouch.GetContainedItems();
+                if (items == null)
+                    return;
+
+                foreach (Item item in items)
+                {
+                    if (item == null || item.ItemID <= 0)
+                        continue;
+
+                    record.PouchItems.Add(new EnemySpawnPouchItem
+                    {
+                        ItemId = item.ItemID,
+                        Quantity = Mathf.Max(1, GetItemStackCount(item))
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                OutwardGameSettings.LogMessage($"EnemySpawnStateService@CapturePouch failed uid='{character?.UID}': {ex.Message}");
+#if DEBUG
+                OutwardGameSettings.LogMessage(ex.ToString());
+#endif
+            }
+        }
+
+        private static void ClearPouch(ItemContainer pouch)
+        {
+            try
+            {
+                if (pouch == null)
+                    return;
+
+                List<Item> items = pouch.GetContainedItems();
+                if (items == null)
+                    return;
+
+                for (int i = 0; i < items.Count; i++)
+                {
+                    Item item = items[i];
+                    if (item == null)
+                        continue;
+
+                    try
+                    {
+                        item.RemoveQuantity(item.RemainingAmount);
+                    }
+                    catch
+                    {
+                        try { ItemManager.Instance?.DestroyItem(item.UID); } catch { }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, "EnemySpawnStateService@ClearPouch");
+            }
+        }
+
+        public static void ApplyPouch(EnemySpawnRecord record, Character character, bool clearExisting = false)
+        {
+            if (record == null || character?.Inventory?.Pouch == null || record.PouchItems == null)
+                return;
+
+            if (!clearExisting && record.PouchItems.Count == 0)
+                return;
+
+            try
+            {
+                ItemContainer pouch = character.Inventory.Pouch;
+                if (clearExisting)
+                {
+                    ClearPouch(pouch);
+                }
+
+                if (record.PouchItems.Count == 0)
+                    return;
+
+                HashSet<string> existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                List<Item> currentItems = pouch.GetContainedItems();
+                if (currentItems != null)
+                {
+                    foreach (Item current in currentItems)
+                    {
+                        if (current != null && current.ItemID > 0)
+                            existing.Add(current.ItemID + ":" + Mathf.Max(1, GetItemStackCount(current)));
+                    }
+                }
+
+                foreach (EnemySpawnPouchItem pouchItem in record.PouchItems)
+                {
+                    if (pouchItem == null || pouchItem.ItemId <= 0)
+                        continue;
+
+                    string key = pouchItem.ItemId + ":" + Mathf.Max(1, pouchItem.Quantity);
+                    if (existing.Contains(key))
+                        continue;
+
+                    Item generated = null;
+                    if (!TryGenerateOwnedItem(pouchItem.ItemId, character, "restore-pouch", out generated) || generated == null)
+                        continue;
+
+                    try
+                    {
+                        generated.ChangeParent(pouch.transform);
+                        generated.transform.localPosition = Vector3.zero;
+                        TrySetItemStackCount(generated, Mathf.Max(1, pouchItem.Quantity));
+                    }
+                    catch (Exception ex)
+                    {
+                        LogService.LogException(ex, $"EnemySpawnStateService@ApplyPouch failed uid='{character?.UID}' item={pouchItem.ItemId}");
+                        SafeDestroyItem(generated);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplyPouch failed uid='{character?.UID}' recordUid='{record?.SpawnedCharacterUID}': {ex.Message}");
+#if DEBUG
+                OutwardGameSettings.LogMessage(ex.ToString());
+#endif
+            }
+        }
+
+        private static void ReapplyWeaponDropPolicy(EnemySpawnRecord record, Character character)
+        {
+            try
+            {
+                if (record == null || character == null)
+                    return;
+
+                int weaponId = GetEquippedMainWeaponId(character);
+                int? defaultWeaponId = TryGetDefaultWeaponId(record);
+                bool isRandomNonDefault = defaultWeaponId.HasValue && weaponId > 0 && weaponId != defaultWeaponId.Value;
+
+                int partyGoldWorth = 0;
+                try { partyGoldWorth = global::OutwardGameSettings.Utility.Helpers.CharacterHelpers.GetLobbiesSilverWorth(); } catch { partyGoldWorth = 0; }
+
+                global::OutwardGameSettings.Utility.Enemies.Loot.Models.WeaponDropContext context = new global::OutwardGameSettings.Utility.Enemies.Loot.Models.WeaponDropContext
+                {
+                    Faction = character.Faction,
+                    WeaponItemId = weaponId,
+                    DefaultWeaponItemId = defaultWeaponId,
+                    IsRandomizedWeapon = isRandomNonDefault,
+                    PartyGoldWorth = partyGoldWorth
+                };
+
+                bool shouldDrop = global::OutwardGameSettings.Utility.Enemies.Loot.Policies.WeaponDropPolicy.Instance.ShouldDropWeapon(context);
+
+                LootableOnDeath lootable = character.GetComponentInChildren<LootableOnDeath>(true);
+                if (lootable != null)
+                    lootable.DropWeapons = shouldDrop;
+
+#if DEBUG
+                OutwardGameSettings.LogMessage($"EnemySpawnStateService@ReapplyWeaponDropPolicy uid='{character.UID}' recordUid='{record.SpawnedCharacterUID}' weapon={weaponId} default={defaultWeaponId?.ToString() ?? "null"} randomNonDefault={isRandomNonDefault} drop={shouldDrop}");
+#endif
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, "EnemySpawnStateService@ReapplyWeaponDropPolicy");
+            }
+        }
+
+        private static int GetEquippedMainWeaponId(Character character)
+        {
+            try
+            {
+                CharacterEquipment equipment = character?.Inventory?.Equipment;
+                if (equipment == null)
+                    return 0;
+
+                int[] slotIds = new int[]
+                {
+                    (int)EquipmentSlot.EquipmentSlotIDs.RightHand,
+                    (int)EquipmentSlot.EquipmentSlotIDs.LeftHand
+                };
+
+                for (int i = 0; i < slotIds.Length; i++)
+                {
+                    EquipmentSlot slot = equipment.GetMatchingSlot((EquipmentSlot.EquipmentSlotIDs)slotIds[i]);
+                    if (slot != null && slot.HasItemEquipped && slot.EquippedItemID > 0)
+                        return slot.EquippedItemID;
+                }
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, "EnemySpawnStateService@GetEquippedMainWeaponId");
+            }
+
+            return 0;
+        }
+
+        private static int? TryGetDefaultWeaponId(EnemySpawnRecord record)
+        {
+            try
+            {
+                if (record == null)
+                    return null;
+
+                string waveType = record.WaveType ?? string.Empty;
+                if (waveType.IndexOf("TROGLODYTE", StringComparison.OrdinalIgnoreCase) < 0)
+                    return null;
+
+                if (TryGetTroglodyteTypeFromRecord(record, out global::OutwardGameSettings.Utility.Enums.TroglodyteTypes type)
+                    && global::OutwardGameSettings.Utility.Enums.TroglodyteTypesHelper.types.TryGetValue(type, out global::OutwardGameSettings.Utility.Enemies.Data.TroglodyteTypeData data))
+                {
+                    return data.WeaponId;
+                }
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, "EnemySpawnStateService@TryGetDefaultWeaponId");
+            }
+
+            return null;
+        }
+
+        private static bool TryGetTroglodyteTypeFromRecord(EnemySpawnRecord record, out global::OutwardGameSettings.Utility.Enums.TroglodyteTypes type)
+        {
+            type = global::OutwardGameSettings.Utility.Enums.TroglodyteTypes.Simple;
+            try
+            {
+                string name = record?.SpawnName ?? string.Empty;
+                foreach (global::OutwardGameSettings.Utility.Enums.TroglodyteTypes candidate in Enum.GetValues(typeof(global::OutwardGameSettings.Utility.Enums.TroglodyteTypes)))
+                {
+                    if (name.IndexOf(candidate.ToString(), StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        type = candidate;
+                        return true;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, "EnemySpawnStateService@TryGetTroglodyteTypeFromRecord");
+            }
+
+            return false;
         }
 
         public static void ApplyVitals(EnemySpawnRecord record, Character character)
@@ -1077,6 +1429,37 @@ namespace OutwardGameSettings.Managers
 #else
                 LogService.LogException(ex, "guarded");
 #endif
+            }
+        }
+
+        private static int GetItemStackCount(Item item)
+        {
+            try
+            {
+                if (item == null)
+                    return 1;
+
+                return Mathf.Max(1, item.RemainingAmount);
+            }
+            catch
+            {
+                return 1;
+            }
+        }
+
+        private static void TrySetItemStackCount(Item item, int quantity)
+        {
+            try
+            {
+                if (item == null)
+                    return;
+
+                int amount = Mathf.Max(1, quantity);
+                item.RemainingAmount = amount;
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, "EnemySpawnStateService@TrySetItemStackCount");
             }
         }
 

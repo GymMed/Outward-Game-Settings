@@ -28,6 +28,8 @@ namespace OutwardGameSettings.Serializable
             changed |= NormalizeVitals(record);
             changed |= NormalizeEquipment(record);
             changed |= NormalizeSkills(record);
+            changed |= NormalizePouchItems(record);
+            changed |= NormalizeDeadState(record);
 
             return changed;
         }
@@ -157,6 +159,72 @@ namespace OutwardGameSettings.Serializable
 
             record.LearnedSkillItemIds = normalized;
             return true;
+        }
+
+        private static bool NormalizePouchItems(EnemySpawnRecord record)
+        {
+            if (record.PouchItems == null)
+            {
+                record.PouchItems = new List<EnemySpawnPouchItem>();
+                return true;
+            }
+
+            int originalCount = record.PouchItems.Count;
+            List<EnemySpawnPouchItem> normalized = new List<EnemySpawnPouchItem>(originalCount);
+            bool changed = false;
+
+            foreach (EnemySpawnPouchItem entry in record.PouchItems)
+            {
+                if (entry == null || entry.ItemId <= 0)
+                {
+                    changed = true;
+                    continue;
+                }
+
+                int quantity = entry.Quantity;
+                if (quantity < 1)
+                {
+                    quantity = 1;
+                    changed = true;
+                }
+
+                if (entry.Quantity != quantity)
+                {
+                    changed = true;
+                }
+
+                normalized.Add(new EnemySpawnPouchItem
+                {
+                    ItemId = entry.ItemId,
+                    Quantity = quantity
+                });
+            }
+
+            if (normalized.Count != originalCount)
+                changed = true;
+
+            if (!changed)
+                return false;
+
+            record.PouchItems = normalized;
+            return true;
+        }
+
+        private static bool NormalizeDeadState(EnemySpawnRecord record)
+        {
+            if (record.DeadRecordedAtUnix < 0)
+            {
+                record.DeadRecordedAtUnix = 0;
+                return true;
+            }
+
+            if (!record.IsDead && record.DeadRecordedAtUnix != 0)
+            {
+                record.DeadRecordedAtUnix = 0;
+                return true;
+            }
+
+            return false;
         }
 
         private static float SanitizeScaleAxis(float value)

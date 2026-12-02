@@ -1,12 +1,16 @@
 using OutwardGameSettings.Managers;
+using OutwardGameSettings.Serializable;
 using OutwardGameSettings.Utility.Enemies.AI;
 using OutwardGameSettings.Utility.Enemies.Data;
 using OutwardGameSettings.Utility.Enemies.Defense.Stats;
 using OutwardGameSettings.Utility.Enemies.Loot;
 using OutwardGameSettings.Utility.Enemies.Loot.Catalogs;
 using OutwardGameSettings.Utility.Enemies.Loot.Interfaces;
+using OutwardGameSettings.Utility.Enemies.Loot.Models;
+using OutwardGameSettings.Utility.Enemies.Loot.Policies;
 using OutwardGameSettings.Utility.Enemies.Visuals;
 using OutwardGameSettings.Utility.Enums;
+using OutwardGameSettings.Utility.Helpers;
 using SideLoader;
 using System;
 using System.Collections.Generic;
@@ -16,6 +20,9 @@ namespace OutwardGameSettings.Utility.Enemies
     public class TroglodyteTemplate : EnemyTemplate
     {
         public int chanceForRandomWeapon = 20;
+        private bool _usedRandomNonDefaultWeapon;
+        private int? _defaultWeaponItemId;
+        private TroglodyteTypes _troglodyteType = TroglodyteTypes.Simple;
 
         public void SpawnRandomTrog(string characterUid = null)
         {
@@ -38,6 +45,8 @@ namespace OutwardGameSettings.Utility.Enemies
             if (useDefaultDice < 100 - chanceForRandomWeapon)
             {
                 Template.Weapon_ID = typeData.WeaponId;
+                _defaultWeaponItemId = typeData.WeaponId;
+                _usedRandomNonDefaultWeapon = false;
             }
             else
             {
@@ -53,55 +62,64 @@ namespace OutwardGameSettings.Utility.Enemies
                     EnemyEquipmentManager.Instance.GetRandomWeaponOfType(Weapon.WeaponType.Spear_2H, out WeaponData randomSpear);
                     Template.Weapon_ID = randomSpear.ItemId;
                 }
+
+                _defaultWeaponItemId = typeData.WeaponId;
+                _usedRandomNonDefaultWeapon = !typeData.WeaponId.HasValue || Template.Weapon_ID != typeData.WeaponId.Value;
             }
         }
 
         public int GiveTrogRandomWeaponForPrice(TroglodyteTypeData typeData, int forPrice = 0)
         {
-            try {
-            int useDefaultDice = UnityEngine.Random.Range(0, 100);
-
-            if (typeData.WeaponId != null && useDefaultDice < 100 - chanceForRandomWeapon)
+            try
             {
-                Template.Weapon_ID = typeData.WeaponId;
-                Item weaponPrefab = ResourcesPrefabManager.Instance.GetItemPrefab(typeData.WeaponId.Value);
+                int useDefaultDice = UnityEngine.Random.Range(0, 100);
 
-                if (weaponPrefab == null)
+                if (typeData.WeaponId != null && useDefaultDice < 100 - chanceForRandomWeapon)
+                {
+                    Template.Weapon_ID = typeData.WeaponId;
+                    _defaultWeaponItemId = typeData.WeaponId;
+                    _usedRandomNonDefaultWeapon = false;
+
+                    Item weaponPrefab = ResourcesPrefabManager.Instance.GetItemPrefab(typeData.WeaponId.Value);
+                    if (weaponPrefab == null)
+                        return forPrice;
+
+                    return weaponPrefab.RawCurrentValue;
+                }
+
+                int weaponType = UnityEngine.Random.Range(0, 2);
+
+                if (weaponType == 0)
+                {
+                    if (!EnemyEquipmentManager.Instance.GetRandomWeaponOfTypeForPrice(Weapon.WeaponType.Halberd_2H, out WeaponData randomHalberd, forPrice))
+                    {
+                        EnemyEquipmentManager.Instance.GetCheapestRandomWeaponOfType(Weapon.WeaponType.Halberd_2H, out WeaponData randomCheapestHalberd);
+                        Template.Weapon_ID = randomCheapestHalberd.ItemId;
+                    }
+                    else
+                        Template.Weapon_ID = randomHalberd.ItemId;
+                }
+                else
+                {
+                    if (!EnemyEquipmentManager.Instance.GetRandomWeaponOfTypeForPrice(Weapon.WeaponType.Spear_2H, out WeaponData randomSpear, forPrice))
+                    {
+                        EnemyEquipmentManager.Instance.GetCheapestRandomWeaponOfType(Weapon.WeaponType.Spear_2H, out WeaponData randomCheapestSpear);
+                        Template.Weapon_ID = randomCheapestSpear.ItemId;
+                    }
+                    else
+                        Template.Weapon_ID = randomSpear.ItemId;
+                }
+
+                _defaultWeaponItemId = typeData.WeaponId;
+                _usedRandomNonDefaultWeapon = !typeData.WeaponId.HasValue || Template.Weapon_ID != typeData.WeaponId.Value;
+
+                if (Template.Weapon_ID == null)
                     return forPrice;
 
-                return weaponPrefab.RawCurrentValue;
+                Item weapon = ResourcesPrefabManager.Instance.GetItemPrefab(Template.Weapon_ID.Value);
+                return weapon.RawCurrentValue;
             }
-
-            int weaponType = UnityEngine.Random.Range(0, 2);
-
-            if (weaponType == 0)
-            {
-                if (!EnemyEquipmentManager.Instance.GetRandomWeaponOfTypeForPrice(Weapon.WeaponType.Halberd_2H, out WeaponData randomHalberd, forPrice))
-                {
-                    EnemyEquipmentManager.Instance.GetCheapestRandomWeaponOfType(Weapon.WeaponType.Halberd_2H, out WeaponData randomCheapestHalberd);
-                    Template.Weapon_ID = randomCheapestHalberd.ItemId;
-                }
-                else
-                    Template.Weapon_ID = randomHalberd.ItemId;
-            }
-            else
-            {
-                if(!EnemyEquipmentManager.Instance.GetRandomWeaponOfTypeForPrice(Weapon.WeaponType.Spear_2H, out WeaponData randomSpear, forPrice))
-                {
-                    EnemyEquipmentManager.Instance.GetCheapestRandomWeaponOfType(Weapon.WeaponType.Spear_2H, out WeaponData randomCheapestSpear);
-                    Template.Weapon_ID = randomCheapestSpear.ItemId;
-                }
-                else
-                    Template.Weapon_ID = randomSpear.ItemId;
-            }
-
-            if (Template.Weapon_ID == null)
-                return forPrice;
-
-            Item weapon = ResourcesPrefabManager.Instance.GetItemPrefab(Template.Weapon_ID.Value);
-            return weapon.RawCurrentValue;
-            }
-            catch(Exception e)
+            catch (Exception e)
             {
                 OutwardGameSettings.LogMessage($"TroglodyteTemplate@GiveTrogRandomWeaponForPrice: {e.Message}");
                 return forPrice;
@@ -120,6 +138,7 @@ namespace OutwardGameSettings.Utility.Enemies
                 }
 
                 Template.Health = typeData.Health;
+                _troglodyteType = type;
                 ApplyTroglodyteArmor(typeData);
                 // shared applier; explicit override wins, then type-data profile, then built defaults.
                 ApplyDefensiveStats(defensiveStats ?? typeData.DefensiveStats ?? BuildTrogDefensiveStats(type, typeData));
@@ -133,6 +152,7 @@ namespace OutwardGameSettings.Utility.Enemies
                     AddGrenadierAI();
 
                 AssignSkills(type);
+                ApplyTroglodyteWeaponDropPolicy(typeData, type);
                 ApplyTroglodyteDropTable(type);
 
                 SpawnOrReset(characterUid);
@@ -155,6 +175,7 @@ namespace OutwardGameSettings.Utility.Enemies
                 }
 
                 Template.Health = typeData.Health;
+                _troglodyteType = type;
                 ApplyTroglodyteArmor(typeData);
                 // shared applier; explicit override wins, then type-data profile, then built defaults.
                 ApplyDefensiveStats(defensiveStats ?? typeData.DefensiveStats ?? BuildTrogDefensiveStats(type, typeData));
@@ -168,6 +189,7 @@ namespace OutwardGameSettings.Utility.Enemies
                     AddGrenadierAI();
 
                 AssignSkills(type);
+                ApplyTroglodyteWeaponDropPolicy(typeData, type);
                 ApplyTroglodyteDropTable(type);
 
                 SpawnOrReset(characterUid);
@@ -185,6 +207,34 @@ namespace OutwardGameSettings.Utility.Enemies
             // item's own EquipSlot, but the template field must still be the matching one.
             if (typeData.ArmorId.HasValue && typeData.ArmorId.Value > 0)
                 Template.Helmet_ID = typeData.ArmorId.Value;
+        }
+
+        private void ApplyTroglodyteWeaponDropPolicy(TroglodyteTypeData typeData, TroglodyteTypes type)
+        {
+            if (Template == null)
+                return;
+
+            if (_defaultWeaponItemId == null)
+                _defaultWeaponItemId = typeData.WeaponId;
+
+            int weaponId = Template.Weapon_ID ?? 0;
+            bool isRandomNonDefault = _usedRandomNonDefaultWeapon;
+            if (!isRandomNonDefault && _defaultWeaponItemId.HasValue && weaponId > 0)
+                isRandomNonDefault = weaponId != _defaultWeaponItemId.Value;
+
+            int partyGoldWorth = 0;
+            try { partyGoldWorth = CharacterHelpers.GetLobbiesSilverWorth(); } catch { partyGoldWorth = 0; }
+
+            WeaponDropContext context = new WeaponDropContext
+            {
+                Faction = Template.Faction ?? Character.Factions.Tuanosaurs,
+                WeaponItemId = weaponId,
+                DefaultWeaponItemId = _defaultWeaponItemId,
+                IsRandomizedWeapon = isRandomNonDefault,
+                PartyGoldWorth = partyGoldWorth
+            };
+
+            Template.DropWeapons = WeaponDropPolicy.Instance.ShouldDropWeapon(context);
         }
 
         private void ApplyTroglodyteDropTable(TroglodyteTypes type)
@@ -285,11 +335,82 @@ namespace OutwardGameSettings.Utility.Enemies
 
         public override void ApplyCharacterVisuals()
         {
+            // Troglodytes use TrogPlayerPrefab (SkinIndex -999) for armor/model compatibility.
+            // Do not switch to human NewPlayerPrefab visuals: trog armors render over human visuals.
             if (VisualData == null || VisualData.SkinIndex != HumanVisualsFactory.TroglodyteSkinIndex)
                 VisualData = HumanVisualsFactory.CreateTroglodyte();
 
             VisualData = VisualDataSanitizer.SanitizeOrCreateHuman(VisualData);
             Template.CharacterVisualsData = VisualData;
+        }
+
+        public override void PrepareRestoreSpawn(EnemySpawnRecord record)
+        {
+            base.PrepareRestoreSpawn(record);
+            try
+            {
+                if (record != null && TryResolveTroglodyteType(record.SpawnName, out TroglodyteTypes resolvedType))
+                    _troglodyteType = resolvedType;
+            }
+            catch (Exception ex)
+            {
+                OutwardGameSettings.LogMessage($"TroglodyteTemplate@PrepareRestoreSpawn: {ex.Message}");
+            }
+        }
+
+        protected override void OnCharacterSpawned(Character character, bool isRestoreSpawn)
+        {
+            try
+            {
+                ApplyModelVisibility(character);
+                if (EnemyWaveManager.Instance != null)
+                    EnemyWaveManager.Instance.StartCoroutine(ApplyModelVisibilityDelayed(character));
+            }
+            catch (Exception ex)
+            {
+                OutwardGameSettings.LogMessage($"TroglodyteTemplate@OnCharacterSpawned: {ex.Message}");
+            }
+        }
+
+        private System.Collections.IEnumerator ApplyModelVisibilityDelayed(Character character)
+        {
+            for (int i = 0; i < 20; i++)
+            {
+                yield return new UnityEngine.WaitForSeconds(0.25f);
+                if (character == null)
+                    yield break;
+                ApplyModelVisibility(character);
+            }
+        }
+
+        private void ApplyModelVisibility(Character character)
+        {
+            TroglodyteModelVisibilityPolicy.Apply(character, _troglodyteType);
+        }
+
+        private static bool TryResolveTroglodyteType(string spawnName, out TroglodyteTypes type)
+        {
+            type = TroglodyteTypes.Simple;
+            if (string.IsNullOrEmpty(spawnName))
+                return false;
+
+            try
+            {
+                foreach (TroglodyteTypes candidate in Enum.GetValues(typeof(TroglodyteTypes)))
+                {
+                    if (spawnName.IndexOf(candidate.ToString(), StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        type = candidate;
+                        return true;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                OutwardGameSettings.LogMessage($"TroglodyteTemplate@TryResolveTroglodyteType: {ex.Message}");
+            }
+
+            return false;
         }
     }
 }

@@ -180,11 +180,13 @@ namespace OutwardGameSettings.Utility.Enemies
                 if (restoreSpawn)
                 {
                     TemplateEquipmentReconciler.EquipMissing(spawningChar, Template);
+                    OnCharacterSpawned(spawningChar, true);
                     return;
                 }
 
                 AddTypeNeeds();
                 EnemyWaveManager.Instance.StartCoroutine(AddSkills(false));
+                OnCharacterSpawned(spawningChar, false);
             };
 
             if (CharacterExists)
@@ -316,6 +318,10 @@ namespace OutwardGameSettings.Utility.Enemies
         {
             VisualData = VisualDataSanitizer.SanitizeOrCreateHuman(VisualData);
             Template.CharacterVisualsData = VisualData;
+        }
+
+        protected virtual void OnCharacterSpawned(Character character, bool isRestoreSpawn)
+        {
         }
 
         protected virtual void EnsureTemplateVisuals()

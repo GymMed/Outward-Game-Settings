@@ -16,12 +16,21 @@ namespace OutwardGameSettings.Utility.Enemies.Data
         /// <summary>Per-type defensive stats; null -> use only health. OCP.</summary>
         public EnemyDefensiveStats DefensiveStats;
 
-        public TroglodyteTypeData(int health = 100, int? weaponId = null, int? armorId = null, EnemyDefensiveStats defensiveStats = null)
+        /// <summary>When true, uses troglodyte prefab visual (-999). Configurable per type.</summary>
+        public bool UsesTrogPrefabVisual;
+
+        public TroglodyteTypeData(
+            int health = 100,
+            int? weaponId = null,
+            int? armorId = null,
+            EnemyDefensiveStats defensiveStats = null,
+            bool usesTrogPrefabVisual = false)
         {
             Health = health;
             WeaponId = weaponId;
             ArmorId = armorId;
             DefensiveStats = defensiveStats;
+            UsesTrogPrefabVisual = usesTrogPrefabVisual;
         }
     }
 }

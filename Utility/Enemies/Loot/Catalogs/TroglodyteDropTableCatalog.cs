@@ -27,18 +27,18 @@ namespace OutwardGameSettings.Utility.Enemies.Loot.Catalogs
 
         private static IEnemyDropTableDefinition CreateSimple()
         {
+            // Equipped weapons are handled by Template.DropWeapons + WeaponDropPolicy.
             return new EnemyDropTableDefinition(UidPrefix + "Simple", new IEnemyDropGroup[]
             {
-                Guaranteed(2130080), // Troglodyte Trident
                 BaseTroglodyteRandomTable()
             });
         }
 
         private static IEnemyDropTableDefinition CreateMana()
         {
+            // Equipped weapons are handled by Template.DropWeapons + WeaponDropPolicy.
             return new EnemyDropTableDefinition(UidPrefix + "Mana", new IEnemyDropGroup[]
             {
-                Guaranteed(2150040), // Troglodyte Staff
                 Guaranteed(6400130), // Mana Stone
                 ManaRandomTable()
             });
@@ -46,20 +46,20 @@ namespace OutwardGameSettings.Utility.Enemies.Loot.Catalogs
 
         private static IEnemyDropTableDefinition CreateArmored()
         {
+            // Equipped weapons are handled by Template.DropWeapons + WeaponDropPolicy.
             return new EnemyDropTableDefinition(UidPrefix + "Armored", new IEnemyDropGroup[]
             {
-                Guaranteed(2140050), // Mushroom Halberd
                 BaseTroglodyteRandomTable()
             });
         }
 
         private static IEnemyDropTableDefinition CreateKnight()
         {
+            // Equipped weapons are handled by Template.DropWeapons + WeaponDropPolicy.
             // Location-specific "Lower Living Quarters Key" (5600070) is intentionally omitted:
             // it only drops from the Abandoned Living Quarters knight in vanilla.
             return new EnemyDropTableDefinition(UidPrefix + "Knight", new IEnemyDropGroup[]
             {
-                Guaranteed(2130081), // Troglodyte Pole Mace
                 Guaranteed(6400140, 2, 3), // Iron Scrap
                 MetalTroglodyteRandomTable()
             });
@@ -117,9 +117,9 @@ namespace OutwardGameSettings.Utility.Enemies.Loot.Catalogs
 
         private static IEnemyDropTableDefinition CreateArchmage()
         {
+            // Equipped weapons are handled by Template.DropWeapons + WeaponDropPolicy.
             return new EnemyDropTableDefinition(UidPrefix + "Archmage", new IEnemyDropGroup[]
             {
-                Guaranteed(2150040), // Troglodyte Staff
                 Guaranteed(4400070), // Dark Varnish
                 Guaranteed(6400130), // Mana Stone
                 ManaRandomTable()

@@ -25,12 +25,14 @@ namespace OutwardGameSettings.Serializable
         public float RotZ;
         public float RotW = 1f;
         public bool IsDead;
+        public long DeadRecordedAtUnix;
 
         // Runtime character state for persistence across scene reloads.
         public float CurrentHealth = -1f;
         public float MaxHealth = -1f;
         public List<EnemySpawnEquipmentEntry> EquippedItems = new List<EnemySpawnEquipmentEntry>();
         public List<int> LearnedSkillItemIds = new List<int>();
+        public List<EnemySpawnPouchItem> PouchItems = new List<EnemySpawnPouchItem>();
 
         // Restore metadata. Missing in old saves -> defaults.
         public string AIType;

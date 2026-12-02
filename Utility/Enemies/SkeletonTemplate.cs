@@ -3,7 +3,11 @@ using OutwardGameSettings.Utility.Enemies.Data;
 using OutwardGameSettings.Utility.Enemies.Defense.Stats;
 using OutwardGameSettings.Utility.Enemies.Loot;
 using OutwardGameSettings.Utility.Enemies.Loot.Catalogs;
+using OutwardGameSettings.Utility.Enemies.Loot.Models;
+using OutwardGameSettings.Utility.Enemies.Loot.Policies;
+using OutwardGameSettings.Utility.Enemies.Visuals;
 using OutwardGameSettings.Utility.Enums;
+using OutwardGameSettings.Utility.Helpers;
 using OutwardGameSettings.Utility.Logging;
 using System;
 using System.Collections.Generic;
@@ -80,6 +84,7 @@ namespace OutwardGameSettings.Utility.Enemies
                     }
                 }
 
+                ApplySkeletonWeaponDropPolicy();
                 ApplySkeletonDropTable(type);
                 SpawnOrReset(characterUid);
             }
@@ -103,6 +108,26 @@ namespace OutwardGameSettings.Utility.Enemies
         }
 
         public override EnemyDefensiveStats DefensiveStats => _currentDefensiveStats;
+
+        protected virtual float RandomVisualChancePercent => 20f;
+
+        public override void ApplyCharacterVisuals()
+        {
+            if (VisualData != null)
+            {
+                VisualData = VisualDataSanitizer.SanitizeOrCreateHuman(VisualData);
+                Template.CharacterVisualsData = VisualData;
+                return;
+            }
+
+            float roll = UnityEngine.Random.Range(0f, 100f);
+            VisualData = roll < RandomVisualChancePercent
+                ? HumanVisualsFactory.CreateRandomHuman()
+                : HumanVisualsFactory.CreateBasicHuman();
+
+            VisualData = VisualDataSanitizer.SanitizeOrCreateHuman(VisualData);
+            Template.CharacterVisualsData = VisualData;
+        }
 
         public override void ApplyStats()
         {
@@ -130,6 +155,27 @@ namespace OutwardGameSettings.Utility.Enemies
                     return;
                 }
             }
+        }
+
+        private void ApplySkeletonWeaponDropPolicy()
+        {
+            if (Template == null)
+                return;
+
+            int weaponId = Template.Weapon_ID ?? 0;
+            int partyGoldWorth = 0;
+            try { partyGoldWorth = CharacterHelpers.GetLobbiesSilverWorth(); } catch { partyGoldWorth = 0; }
+
+            WeaponDropContext context = new WeaponDropContext
+            {
+                Faction = Template.Faction ?? Character.Factions.Mercs,
+                WeaponItemId = weaponId,
+                DefaultWeaponItemId = null,
+                IsRandomizedWeapon = false,
+                PartyGoldWorth = partyGoldWorth
+            };
+
+            Template.DropWeapons = WeaponDropPolicy.Instance.ShouldDropWeapon(context);
         }
 
         private void ApplySkeletonDropTable(SkeletonTypes type)

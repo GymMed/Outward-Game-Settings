@@ -22,16 +22,17 @@ namespace OutwardGameSettings.Utility.Enemies.Loot.Catalogs
 
         private static IEnemyDropTableDefinition CreateSimple()
         {
-            // Animated Skeleton: guaranteed weapons are pick-one (only one can drop).
-            EnemyDropGroup guaranteedWeapons = new EnemyDropGroup(
-                EnemyDropGroupMode.PickOneGuaranteed,
-                new IEnemyDropItem[]
-                {
-                    new EnemyDropItem(2100080, 1, 1, 1f), // Iron Claymore
-                    new EnemyDropItem(2300070, 1, 1, 1f), // Old Legion Shield
-                    new EnemyDropItem(2010000, 1, 1, 1f), // Iron Axe
-                    new EnemyDropItem(6600110, 1, 1, 1f)  // Occult Remains
-                });
+            // Animated Skeleton guaranteed weapons pick-one commented out for now.
+            // Equipped weapons are handled by Template.DropWeapons + WeaponDropPolicy.
+            // EnemyDropGroup guaranteedWeapons = new EnemyDropGroup(
+            //     EnemyDropGroupMode.PickOneGuaranteed,
+            //     new IEnemyDropItem[]
+            //     {
+            //         new EnemyDropItem(2100080, 1, 1, 1f), // Iron Claymore
+            //         new EnemyDropItem(2300070, 1, 1, 1f), // Old Legion Shield
+            //         new EnemyDropItem(2010000, 1, 1, 1f), // Iron Axe
+            //         new EnemyDropItem(6600110, 1, 1, 1f)  // Occult Remains
+            //     });
 
             EnemyDropGroup guaranteedItems = new EnemyDropGroup(
                 EnemyDropGroupMode.GuaranteedAll,
@@ -69,7 +70,6 @@ namespace OutwardGameSettings.Utility.Enemies.Loot.Catalogs
 
             return new EnemyDropTableDefinition(UidPrefix + "Simple", new IEnemyDropGroup[]
             {
-                guaranteedWeapons,
                 guaranteedItems,
                 randomTable1
             });
