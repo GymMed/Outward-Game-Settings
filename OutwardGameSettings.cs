@@ -52,6 +52,7 @@ namespace OutwardGameSettings
             EnemyAmbushesConfigs.Init(this);
             EnemyWarsConfigs.Init(this);
             EnemySpawnsConfigs.Init(this);
+            EnemyLootConfigs.Init(this);
             SeasonsConfigs.Init(this);
 
 #if DEBUG

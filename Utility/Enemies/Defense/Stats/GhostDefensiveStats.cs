@@ -8,7 +8,7 @@ namespace OutwardGameSettings.Utility.Enemies.Defense.Stats
             var s = new EnemyDefensiveStats
             {
                 Health = 175f,
-                HealthRegen = 5f,
+                HealthRegen = 2f,
                 ImpactResist = 30f,
                 Protection = 0f,
                 Barrier = 0f

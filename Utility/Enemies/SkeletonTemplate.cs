@@ -1,6 +1,10 @@
 using OutwardGameSettings.Managers;
 using OutwardGameSettings.Utility.Enemies.Data;
+using OutwardGameSettings.Utility.Enemies.Defense.Stats;
+using OutwardGameSettings.Utility.Enemies.Loot;
+using OutwardGameSettings.Utility.Enemies.Loot.Catalogs;
 using OutwardGameSettings.Utility.Enums;
+using OutwardGameSettings.Utility.Logging;
 using System;
 using System.Collections.Generic;
 
@@ -9,32 +13,30 @@ namespace OutwardGameSettings.Utility.Enemies
     public class SkeletonTemplate : AnyWeaponEnemyTemplate
     {
         public int backPackChance = 20;
+        private SkeletonTypes? _currentType;
+        private EnemyDefensiveStats _currentDefensiveStats;
 
         public void SpawnRandomSkeleton(string characterUid = null)
         {
             int skeletonType = UnityEngine.Random.Range(0, Enum.GetValues(typeof(SkeletonTypes)).Length);
-
             SpawnSkeletonOfType((SkeletonTypes)skeletonType, characterUid);
         }
 
         public int SpawnRandomSkeletonForPrice(int equipmentPrice = 0, string characterUid = null)
         {
             int skeletonType = UnityEngine.Random.Range(0, Enum.GetValues(typeof(SkeletonTypes)).Length);
-
             return SpawnSkeletonOfType((SkeletonTypes)skeletonType, equipmentPrice, characterUid);
         }
 
         public void SpawnRandomSkeleton(List<Weapon.WeaponType> types, string characterUid = null)
         {
             int skeletonType = UnityEngine.Random.Range(0, Enum.GetValues(typeof(SkeletonTypes)).Length);
-
             SpawnSkeletonOfTypeWithWeaponTypes((SkeletonTypes)skeletonType, types, characterUid);
         }
 
         public int SpawnRandomSkeletonForPrice(List<Weapon.WeaponType> types, int equipmentPrice = 0, string characterUid = null)
         {
             int skeletonType = UnityEngine.Random.Range(0, Enum.GetValues(typeof(SkeletonTypes)).Length);
-
             return SpawnSkeletonOfTypeWithWeaponTypesForPrice((SkeletonTypes)skeletonType, types, equipmentPrice, characterUid);
         }
 
@@ -55,7 +57,11 @@ namespace OutwardGameSettings.Utility.Enemies
         {
             try
             {
-                SkeletonTypesHelper.types.TryGetValue(type, out SkeletonTypeData typeData);
+                if (!SkeletonTypesHelper.types.TryGetValue(type, out SkeletonTypeData typeData))
+                    typeData = new SkeletonTypeData();
+
+                _currentType = type;
+                _currentDefensiveStats = typeData.DefensiveStats?.Clone();
 
                 Template.Health = typeData.Health;
                 Template.Helmet_ID = typeData.HelmetId;
@@ -74,11 +80,12 @@ namespace OutwardGameSettings.Utility.Enemies
                     }
                 }
 
+                ApplySkeletonDropTable(type);
                 SpawnOrReset(characterUid);
             }
-            catch(Exception e)
+            catch (Exception e)
             {
-                OutwardGameSettings.LogMessage($"SkeletonTemplate@SpawnSkeletonOfType: {e.Message}");
+                LogService.LogException(e, "SkeletonTemplate@SpawnSkeletonOfTypeWeaponless");
             }
         }
 
@@ -95,38 +102,43 @@ namespace OutwardGameSettings.Utility.Enemies
             SpawnSkeletonOfTypeWeaponless(type, true, characterUid);
         }
 
+        public override EnemyDefensiveStats DefensiveStats => _currentDefensiveStats;
+
         public override void ApplyStats()
         {
-            Template.HealthRegen = 5;
+            Template.HealthRegen = DefaultHealthRegen;
+            ApplyDefensiveStats(_currentDefensiveStats);
         }
 
         public override void ApplyEquipment(int forPriceAmount = 0)
         {
-            if(Template.Helmet_ID == null)
-            {
+            if (Template.Helmet_ID == null)
                 Template.Helmet_ID = 3200031;
-            }
 
-            if(Template.Chest_ID == null)
-            {
+            if (Template.Chest_ID == null)
                 Template.Chest_ID = 3200030;
-            }
 
-            if(Template.Boots_ID == null)
-            {
+            if (Template.Boots_ID == null)
                 Template.Boots_ID = 3200032;
-            }
 
-            if(Template.Backpack_ID == null)
+            if (Template.Backpack_ID == null)
             {
                 int randomBackPackChance = UnityEngine.Random.Range(0, 101);
-
                 if (randomBackPackChance < backPackChance)
                 {
                     EnemyEquipmentManager.Instance.SetRandomBagForPrice(this, forPriceAmount);
                     return;
                 }
             }
+        }
+
+        private void ApplySkeletonDropTable(SkeletonTypes type)
+        {
+            if (Template == null)
+                return;
+
+            if (SkeletonDropTableCatalog.TryGet(type, out var definition))
+                EnemyDropTableService.Apply(Template, definition);
         }
     }
 }

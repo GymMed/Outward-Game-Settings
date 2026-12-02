@@ -81,7 +81,7 @@ namespace OutwardGameSettings.Utility.Enemies
             Template.Scale = GetRestoreScale(record);
 
             if (record.Visuals != null)
-                VisualData = record.Visuals.ToSideLoaderVisualData();
+                VisualData = VisualDataSanitizer.SanitizeOrCreateHuman(record.Visuals.ToSideLoaderVisualData());
 
             ApplyRestoreEquipment(record);
 
@@ -165,6 +165,8 @@ namespace OutwardGameSettings.Utility.Enemies
                 ApplyStats();
                 ApplyVisuals();               // shared application of VisualData via policy
             }
+
+            EnsureTemplateVisuals();
 
             Template.LootableOnDeath = true;
             Template.DropPouchContents = true;
@@ -278,6 +280,8 @@ namespace OutwardGameSettings.Utility.Enemies
             }
         }
 
+        protected virtual float DefaultHealthRegen => 5f;
+
         public virtual void ApplyStats()
         {
             if (Health != null)
@@ -285,7 +289,7 @@ namespace OutwardGameSettings.Utility.Enemies
             else
                 Template.Health = 100;
 
-            Template.HealthRegen = 5;
+            Template.HealthRegen = DefaultHealthRegen;
 
             // Shared defensive stats (virtual + DI); derived templates override ApplyDefensiveStats/DefensiveStats.
             ApplyDefensiveStats();
@@ -303,15 +307,37 @@ namespace OutwardGameSettings.Utility.Enemies
                 Template.Health = Health;
 
             if (Template.HealthRegen == null)
-                Template.HealthRegen = 5;
+                Template.HealthRegen = DefaultHealthRegen;
         }
+
+        protected virtual bool UsesTroglodyteVisuals => false;
 
         public virtual void ApplyCharacterVisuals()
         {
-            if (VisualData == null)
-                VisualData = HumanVisualsFactory.CreateRandomHuman();
-
+            VisualData = VisualDataSanitizer.SanitizeOrCreateHuman(VisualData);
             Template.CharacterVisualsData = VisualData;
+        }
+
+        protected virtual void EnsureTemplateVisuals()
+        {
+            if (Template == null)
+                return;
+
+            if (Template.CharacterVisualsData == null && VisualData != null)
+                Template.CharacterVisualsData = VisualData;
+
+            if (Template.CharacterVisualsData != null)
+            {
+                VisualData = VisualDataSanitizer.SanitizeOrCreateHuman(Template.CharacterVisualsData);
+                Template.CharacterVisualsData = VisualData;
+                return;
+            }
+
+            VisualData = UsesTroglodyteVisuals
+                ? HumanVisualsFactory.CreateTroglodyte()
+                : HumanVisualsFactory.CreateRandomHuman();
+            Template.CharacterVisualsData = VisualData;
+            OutwardGameSettings.LogMessage($"EnemyTemplate@EnsureTemplateVisuals missing visuals, applied fallback name='{Name}' trog={UsesTroglodyteVisuals}");
         }
 
         /// <summary>Shared visual application point. Used by both spawn and restore paths so model

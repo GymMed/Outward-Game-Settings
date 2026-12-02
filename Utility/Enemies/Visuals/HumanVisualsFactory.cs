@@ -18,19 +18,25 @@ namespace OutwardGameSettings.Utility.Enemies.Visuals
         {
             var visualData = new SL_Character.VisualData();
 
-            int randomRace = Random.Range(0, RacesHelper.races.Count);
+            int raceCount = RacesHelper.races.Count;
+            if (raceCount <= 0)
+                return visualData;
+
+            int randomRace = Random.Range(0, raceCount);
             visualData.SkinIndex = randomRace;
 
             int randomGender = Random.Range(0, 2);
             Character.Gender gender = (Character.Gender)randomGender;
 
-            RacesHelper.races.TryGetValue((Races)randomRace, out RaceData race);
+            if (!RacesHelper.races.TryGetValue((Races)randomRace, out RaceData race))
+                return visualData;
+
             GenderData raceGenderData = race.GetGender(gender);
 
             visualData.Gender = gender;
-            visualData.HairStyleIndex = Random.Range(0, raceGenderData.TotalHairStyles);
-            visualData.HairColorIndex = Random.Range(0, raceGenderData.TotalHairColors);
-            visualData.HeadVariationIndex = Random.Range(0, raceGenderData.TotalHeadVariations);
+            visualData.HairStyleIndex = Random.Range(0, Mathf.Max(1, raceGenderData.TotalHairStyles));
+            visualData.HairColorIndex = Random.Range(0, Mathf.Max(1, raceGenderData.TotalHairColors));
+            visualData.HeadVariationIndex = Random.Range(0, Mathf.Max(1, raceGenderData.TotalHeadVariations));
 
             return visualData;
         }

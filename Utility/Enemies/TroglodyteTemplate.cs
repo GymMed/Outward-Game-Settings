@@ -2,6 +2,9 @@ using OutwardGameSettings.Managers;
 using OutwardGameSettings.Utility.Enemies.AI;
 using OutwardGameSettings.Utility.Enemies.Data;
 using OutwardGameSettings.Utility.Enemies.Defense.Stats;
+using OutwardGameSettings.Utility.Enemies.Loot;
+using OutwardGameSettings.Utility.Enemies.Loot.Catalogs;
+using OutwardGameSettings.Utility.Enemies.Loot.Interfaces;
 using OutwardGameSettings.Utility.Enemies.Visuals;
 using OutwardGameSettings.Utility.Enums;
 using SideLoader;
@@ -130,6 +133,7 @@ namespace OutwardGameSettings.Utility.Enemies
                     AddGrenadierAI();
 
                 AssignSkills(type);
+                ApplyTroglodyteDropTable(type);
 
                 SpawnOrReset(characterUid);
             }
@@ -164,6 +168,7 @@ namespace OutwardGameSettings.Utility.Enemies
                     AddGrenadierAI();
 
                 AssignSkills(type);
+                ApplyTroglodyteDropTable(type);
 
                 SpawnOrReset(characterUid);
 
@@ -182,11 +187,20 @@ namespace OutwardGameSettings.Utility.Enemies
                 Template.Helmet_ID = typeData.ArmorId.Value;
         }
 
+        private void ApplyTroglodyteDropTable(TroglodyteTypes type)
+        {
+            if (Template == null)
+                return;
+
+            if (TroglodyteDropTableCatalog.TryGet(type, out IEnemyDropTableDefinition definition))
+                EnemyDropTableService.Apply(Template, definition);
+        }
+
         private static EnemyDefensiveStats BuildTrogDefensiveStats(TroglodyteTypes type, TroglodyteTypeData typeData)
         {
             // Reusable per-type defaults (SOLID OCP). Developer can override via TroglodyteTypeData.DefensiveStats
             // or SpawnTrogOfType(..., overrideStats). 'no extra bandit stats' analogy; trog stats explicit.
-            var s = new EnemyDefensiveStats { Health = typeData.Health, HealthRegen = 5f };
+            var s = new EnemyDefensiveStats { Health = typeData.Health, HealthRegen = 2f };
             switch (type)
             {
                 case TroglodyteTypes.Simple:
@@ -259,17 +273,22 @@ namespace OutwardGameSettings.Utility.Enemies
             }
         }
 
+        protected override float DefaultHealthRegen => 2f;
+
         public override void ApplyStats()
         {
-            Template.HealthRegen = 5;
+            Template.HealthRegen = DefaultHealthRegen;
             ApplyDefensiveStats();
         }
+
+        protected override bool UsesTroglodyteVisuals => true;
 
         public override void ApplyCharacterVisuals()
         {
             if (VisualData == null || VisualData.SkinIndex != HumanVisualsFactory.TroglodyteSkinIndex)
                 VisualData = HumanVisualsFactory.CreateTroglodyte();
 
+            VisualData = VisualDataSanitizer.SanitizeOrCreateHuman(VisualData);
             Template.CharacterVisualsData = VisualData;
         }
     }

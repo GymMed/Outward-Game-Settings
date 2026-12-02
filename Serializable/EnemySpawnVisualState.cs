@@ -1,4 +1,5 @@
 using System;
+using OutwardGameSettings.Utility.Enemies.Visuals;
 using SideLoader;
 
 namespace OutwardGameSettings.Serializable
@@ -23,19 +24,20 @@ namespace OutwardGameSettings.Serializable
             if (visualData == null)
                 return null;
 
+            SL_Character.VisualData sanitized = VisualDataSanitizer.SanitizeOrCreateHuman(CloneVisualData(visualData));
             return new EnemySpawnVisualState
             {
-                Gender = (int)visualData.Gender,
-                HairStyleIndex = visualData.HairStyleIndex,
-                HairColorIndex = visualData.HairColorIndex,
-                HeadVariationIndex = visualData.HeadVariationIndex,
-                SkinIndex = visualData.SkinIndex
+                Gender = (int)sanitized.Gender,
+                HairStyleIndex = sanitized.HairStyleIndex,
+                HairColorIndex = sanitized.HairColorIndex,
+                HeadVariationIndex = sanitized.HeadVariationIndex,
+                SkinIndex = sanitized.SkinIndex
             };
         }
 
         public SL_Character.VisualData ToSideLoaderVisualData()
         {
-            return new SL_Character.VisualData
+            SL_Character.VisualData visualData = new SL_Character.VisualData
             {
                 Gender = (Character.Gender)Gender,
                 HairStyleIndex = HairStyleIndex,
@@ -43,6 +45,8 @@ namespace OutwardGameSettings.Serializable
                 HeadVariationIndex = HeadVariationIndex,
                 SkinIndex = SkinIndex
             };
+
+            return VisualDataSanitizer.SanitizeOrCreateHuman(visualData);
         }
 
         public EnemySpawnVisualState Clone()
@@ -54,6 +58,18 @@ namespace OutwardGameSettings.Serializable
                 HairColorIndex = HairColorIndex,
                 HeadVariationIndex = HeadVariationIndex,
                 SkinIndex = SkinIndex
+            };
+        }
+
+        private static SL_Character.VisualData CloneVisualData(SL_Character.VisualData visualData)
+        {
+            return new SL_Character.VisualData
+            {
+                Gender = visualData.Gender,
+                HairStyleIndex = visualData.HairStyleIndex,
+                HairColorIndex = visualData.HairColorIndex,
+                HeadVariationIndex = visualData.HeadVariationIndex,
+                SkinIndex = visualData.SkinIndex
             };
         }
     }
