@@ -22,7 +22,7 @@ namespace OutwardGameSettings.Utility.Enemies
         /// </summary>
         private static EquipmentSelectionOptions BanditArmorOptions => BanditArmorPolicy.Instance.SelectionOptions;
 
-        /// <summary>Bandit armor policy (DIP, OCP). Never Troglodyte-only armor.</summary>
+        /// <summary>Bandit armor policy (DIP, OCP). No Troglodyte-only or empty visual armor.</summary>
         public override IArmorSelectionPolicy ArmorSelectionPolicy
             => BanditArmorPolicy.Instance;
 
@@ -194,8 +194,8 @@ namespace OutwardGameSettings.Utility.Enemies
 
         /// <summary>
         /// Legacy saves/corrupted state can contain disallowed armor IDs on bandits (troglodyte-only
-        /// cosmetics, empty visual placeholders like 3200001). Repair those entries before spawn so
-        /// template and runtime state sync use the same allowed armor.
+        /// cosmetics or empty visual placeholders). Repair those entries before spawn so template
+        /// and runtime state sync use the same allowed armor.
         /// </summary>
         protected override void ApplyRestoreEquipment(EnemySpawnRecord record)
         {

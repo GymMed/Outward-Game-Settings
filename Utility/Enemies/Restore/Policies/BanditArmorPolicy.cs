@@ -7,7 +7,7 @@ namespace OutwardGameSettings.Utility.Enemies.Restore.Policies
     /// <summary>
     /// Bandit-specific armor policy. Reuses <see cref="EquipmentSelectionOptions"/> +
     /// catalog rules; no duplicated ID lists. Bandits never receive Troglodyte-only cosmetic armor
-    /// or forbidden empty-visual armor such as 3200001 EmptyHelm_e_v.
+    /// or empty visual placeholders for chest, helmet, or boots.
     /// </summary>
     public sealed class BanditArmorPolicy : IArmorSelectionPolicy
     {
@@ -16,12 +16,12 @@ namespace OutwardGameSettings.Utility.Enemies.Restore.Policies
         public EquipmentSelectionOptions SelectionOptions { get; } =
             EquipmentSelectionOptions
                 .Excluding(TroglodyteArmorCatalog.ReservedArmorIds)
-                .ExcludeItems(BanditForbiddenArmorCatalog.ForbiddenArmorIds)
+                .ExcludeItems(EmptyArmorCatalog.AllIds)
                 .UseCheapestFallback();
 
         public bool IsAllowed(int itemId)
             => !TroglodyteArmorCatalog.IsReservedArmor(itemId)
-                && !BanditForbiddenArmorCatalog.IsForbidden(itemId);
+                && !EmptyArmorCatalog.IsEmptyArmor(itemId);
 
         public bool TryReplace(int itemId, int slotId, out int replacementId)
         {
