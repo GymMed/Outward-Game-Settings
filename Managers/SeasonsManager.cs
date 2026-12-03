@@ -2,6 +2,7 @@ using HarmonyLib;
 using OutwardGameSettings.Serializable;
 using OutwardGameSettings.Utility.Enums;
 using OutwardGameSettings.Utility.Helpers;
+using OutwardGameSettings.Utility.Logging;
 using OutwardGameSettings.Utility.Seasons;
 using SideLoader;
 using System;
@@ -19,6 +20,8 @@ namespace OutwardGameSettings.Managers
         private readonly Dictionary<int, SeasonAreaState> _areaStates = new Dictionary<int, SeasonAreaState>();
         private string _loadedSeasonSaveCharacterUid;
         private bool _gameplayResumedHooked;
+        private static readonly FieldInfo FirstSeasonUpdateField =
+            AccessTools.Field(typeof(EnvironmentConditions), "m_firstSeasonUpdate");
 
         private SeasonsManager()
         {
@@ -84,6 +87,8 @@ namespace OutwardGameSettings.Managers
 
                 LoadCurrentSeasonStateIfNeeded();
 
+                TryMarkPendingRestoreFromSavedState(env);
+
                 AreaManager.AreaEnum currentAreaEnum = AreasHelper.GetAreaEnumFromArea(AreaManager.Instance.CurrentArea);
                 bool hasInsertableSeason = SeasonAreaRules.HasInsertableSeason(currentAreaEnum);
                 if (!hasInsertableSeason)
@@ -119,7 +124,8 @@ namespace OutwardGameSettings.Managers
                 }
 
 #if DEBUG
-                OutwardGameSettings.LogMessage($"SeasonsManager@EnsureCustomSeasonsReady area={currentAreaEnum} hasInsertable={hasInsertableSeason} seasonsReady={HasAddedSeasons} effectsReady={HasAddedSeasonEffects} pendingRestore={HasPendingSeasonRestore} ready={ready}");
+                int dbgKey = GetSeasonAreaKey(env);
+                OutwardGameSettings.LogMessage($"SeasonsManager@EnsureCustomSeasonsReady area={currentAreaEnum} seasonAreaId={env.SeasonAreaID} key={dbgKey} hasInsertable={hasInsertableSeason} seasonsReady={HasAddedSeasons} effectsReady={HasAddedSeasonEffects} pendingRestore={HasPendingSeasonRestore} tempIndex={TempSeasonIndex} hasTemp={HasAddedTempSeasonIndex} seasonCount={env.Seasons?.Count ?? 0} ready={ready}");
 #endif
                 return ready;
             }
@@ -333,14 +339,39 @@ namespace OutwardGameSettings.Managers
         public void CaptureCurrentSeasonState()
         {
             EnvironmentConditions env = EnvironmentConditions.Instance;
-            if (env == null || env.SeasonAreaID < 0)
+            if (env == null)
                 return;
 
-            SeasonAreaState state = GetOrCreateState(env.SeasonAreaID);
-            state.SeasonAreaID = env.SeasonAreaID;
+            int key = GetSeasonAreaKey(env);
+            if (key == -1)
+                return;
+
+            SeasonAreaState state = GetOrCreateState(key);
+            string currentCustomName = GetCustomSeasonName(env.CurrentSeason);
+            bool customUnresolved = !string.IsNullOrEmpty(state.CustomSeasonName) && GetSeasonIndexByName(state.CustomSeasonName) < 0;
+            bool customMismatch = !string.IsNullOrEmpty(state.CustomSeasonName)
+                && !string.Equals(state.CustomSeasonName, currentCustomName, StringComparison.OrdinalIgnoreCase);
+            bool runtimeLooksReset = customMismatch && string.IsNullOrEmpty(currentCustomName);
+            bool preservePendingCustom = HasPendingSeasonRestore || customUnresolved || (runtimeLooksReset && env.SeasonAreaID < 0);
+
+            state.SeasonAreaID = key;
+            state.SnowQuantity = env.SnowQuantity;
+
+            if (preservePendingCustom)
+            {
+                // Preserve saved custom identity/timing when restore is pending, custom season is unresolved,
+                // or runtime was reset away from the saved custom season (common in SeasonAreaID<0 areas).
+                state.HasCapturedState = state.HasCapturedState || !string.IsNullOrEmpty(state.CustomSeasonName) || state.NextSeasonTime.y != 0f;
+                if (runtimeLooksReset)
+                    HasPendingSeasonRestore = true;
+#if DEBUG
+                OutwardGameSettings.LogMessage($"SeasonsManager@CaptureCurrentSeasonState preserved pending custom key={key} areaId={env.SeasonAreaID} savedCustom='{state.CustomSeasonName}' savedIndex={state.SeasonIndex} runtimeIndex={env.CurrentSeasonIndex} runtimeCustom='{currentCustomName}' runtimeNext=({env.NextSeasonTime.x},{env.NextSeasonTime.y}) pending={HasPendingSeasonRestore} unresolved={customUnresolved} reset={runtimeLooksReset}");
+#endif
+                return;
+            }
+
             state.SeasonIndex = env.CurrentSeasonIndex;
             state.NextSeasonTime = env.NextSeasonTime;
-            state.SnowQuantity = env.SnowQuantity;
             state.CustomSeasonName = GetCustomSeasonName(env.CurrentSeason);
             state.HasCapturedState = true;
         }
@@ -348,7 +379,16 @@ namespace OutwardGameSettings.Managers
         public void CaptureVanillaSeasonData(WorldSave worldSave)
         {
             EnvironmentConditions env = EnvironmentConditions.Instance;
-            if (env == null || worldSave?.SeasonAreaData == null || env.SeasonAreaID < 0)
+            if (env == null)
+                return;
+
+            if (env.SeasonAreaID < 0)
+            {
+                CaptureCurrentSeasonState();
+                return;
+            }
+
+            if (worldSave?.SeasonAreaData == null)
                 return;
 
             int areaId = env.SeasonAreaID;
@@ -401,8 +441,12 @@ namespace OutwardGameSettings.Managers
             HasAddedTempSeasonIndex = false;
             HasPendingSeasonRestore = true;
 
-            SeasonAreaState state = GetOrCreateState(env.SeasonAreaID);
-            state.SeasonAreaID = env.SeasonAreaID;
+            int key = GetSeasonAreaKey(env);
+            if (key == -1)
+                return;
+
+            SeasonAreaState state = GetOrCreateState(key);
+            state.SeasonAreaID = key;
             state.SeasonIndex = seasonIndex;
             state.NextSeasonTime = env.NextSeasonTime;
             state.SnowQuantity = env.SnowQuantity;
@@ -413,6 +457,41 @@ namespace OutwardGameSettings.Managers
             state.CustomSeasonName = null;
         }
 
+        private void TryMarkPendingRestoreFromSavedState(EnvironmentConditions env)
+        {
+            try
+            {
+                if (env == null || HasPendingSeasonRestore)
+                    return;
+
+                int key = GetSeasonAreaKey(env);
+                if (key == -1 || !_areaStates.TryGetValue(key, out SeasonAreaState state) || state == null || !state.HasCapturedState)
+                    return;
+
+                string currentCustomName = GetCustomSeasonName(env.CurrentSeason);
+                bool customUnresolved = !string.IsNullOrEmpty(state.CustomSeasonName) && GetSeasonIndexByName(state.CustomSeasonName) < 0;
+                bool runtimeLooksReset = !string.IsNullOrEmpty(state.CustomSeasonName)
+                    && !string.Equals(state.CustomSeasonName, currentCustomName, StringComparison.OrdinalIgnoreCase)
+                    && string.IsNullOrEmpty(currentCustomName)
+                    && env.SeasonAreaID < 0;
+
+                if (customUnresolved || runtimeLooksReset)
+                {
+                    HasPendingSeasonRestore = true;
+                    HasAddedTempSeasonIndex = false;
+                    if (state.SeasonIndex >= 0)
+                        TempSeasonIndex = state.SeasonIndex;
+#if DEBUG
+                    OutwardGameSettings.LogMessage($"SeasonsManager@TryMarkPendingRestoreFromSavedState key={key} areaId={env.SeasonAreaID} savedCustom='{state.CustomSeasonName}' runtimeIndex={env.CurrentSeasonIndex} runtimeCustom='{currentCustomName}' unresolved={customUnresolved} reset={runtimeLooksReset}");
+#endif
+                }
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, "SeasonsManager@TryMarkPendingRestoreFromSavedState");
+            }
+        }
+
         public bool RestoreSeasonStateForCurrentArea()
         {
             EnvironmentConditions env = EnvironmentConditions.Instance;
@@ -421,22 +500,42 @@ namespace OutwardGameSettings.Managers
 
             LoadCurrentSeasonStateIfNeeded();
 
+            int key = GetSeasonAreaKey(env);
+            if (key == -1)
+                return false;
+
+            // Prevent vanilla first-update season randomization from racing our restore in SeasonAreaID<0/custom areas.
+            SuppressFirstSeasonUpdate(env);
+
             if (!HasAddedTempSeasonIndex)
             {
-                ApplySeasonIndex(TempSeasonIndex);
-                if (_areaStates.TryGetValue(env.SeasonAreaID, out SeasonAreaState pendingState) && pendingState.HasCapturedState)
+                bool appliedRequested = ApplySeasonIndex(TempSeasonIndex);
+                if (_areaStates.TryGetValue(key, out SeasonAreaState pendingState) && pendingState.HasCapturedState)
                 {
                     if (pendingState.NextSeasonTime.y != 0f)
                         env.NextSeasonTime = pendingState.NextSeasonTime;
                     env.SnowQuantity = pendingState.SnowQuantity;
                 }
-                HasAddedTempSeasonIndex = true;
-                HasPendingSeasonRestore = false;
-                CaptureCurrentSeasonState();
-                return true;
+
+                if (appliedRequested || TempSeasonIndex < 0)
+                {
+                    HasAddedTempSeasonIndex = true;
+                    HasPendingSeasonRestore = false;
+                    CaptureCurrentSeasonState();
+                    return true;
+                }
+
+                // Requested custom season index is not yet available (e.g. custom seasons not inserted).
+                // Keep pending restore so EnsureCustomSeasonsReady can retry after seasons are added.
+                HasAddedTempSeasonIndex = false;
+                HasPendingSeasonRestore = true;
+#if DEBUG
+                OutwardGameSettings.LogMessage($"SeasonsManager@RestoreSeasonStateForCurrentArea deferred pending restore key={key} areaId={env.SeasonAreaID} tempIndex={TempSeasonIndex} seasonCount={env.Seasons?.Count ?? 0}");
+#endif
+                return false;
             }
 
-            if (!_areaStates.TryGetValue(env.SeasonAreaID, out SeasonAreaState state) || !state.HasCapturedState)
+            if (!_areaStates.TryGetValue(key, out SeasonAreaState state) || !state.HasCapturedState)
                 return false;
 
             bool restored = false;
@@ -462,7 +561,16 @@ namespace OutwardGameSettings.Managers
             }
 
             env.SnowQuantity = state.SnowQuantity;
-            HasPendingSeasonRestore = false;
+
+            bool customSeasonUnresolved = !string.IsNullOrEmpty(state.CustomSeasonName) && GetSeasonIndexByName(state.CustomSeasonName) < 0;
+            HasPendingSeasonRestore = customSeasonUnresolved;
+            if (!customSeasonUnresolved)
+                HasAddedTempSeasonIndex = true;
+
+#if DEBUG
+            if (customSeasonUnresolved)
+                OutwardGameSettings.LogMessage($"SeasonsManager@RestoreSeasonStateForCurrentArea custom season unresolved key={key} areaId={env.SeasonAreaID} custom='{state.CustomSeasonName}' runtimeIndex={env.CurrentSeasonIndex} seasonCount={env.Seasons?.Count ?? 0}");
+#endif
 
             if (restored)
                 CaptureCurrentSeasonState();
@@ -473,12 +581,17 @@ namespace OutwardGameSettings.Managers
         public bool TryApplyPendingRestore()
         {
             EnvironmentConditions env = EnvironmentConditions.Instance;
-            if (env == null || env.SeasonAreaID < 0)
+            if (env == null)
+                return false;
+
+            int key = GetSeasonAreaKey(env);
+            if (key == -1)
                 return false;
 
             LoadCurrentSeasonStateIfNeeded();
+            SuppressFirstSeasonUpdate(env);
 
-            if (!_areaStates.TryGetValue(env.SeasonAreaID, out SeasonAreaState state) || !state.HasCapturedState)
+            if (!_areaStates.TryGetValue(key, out SeasonAreaState state) || !state.HasCapturedState)
                 return false;
 
             bool appliedTiming = false;
@@ -589,7 +702,7 @@ namespace OutwardGameSettings.Managers
                 {
                     try
                     {
-                        if (entry == null || entry.SeasonAreaID < 0)
+                        if (entry == null || entry.SeasonAreaID == -1)
                             continue;
 
                         SeasonAreaState state = GetOrCreateState(entry.SeasonAreaID);
@@ -651,21 +764,40 @@ namespace OutwardGameSettings.Managers
             return -1;
         }
 
-        private void ApplySeasonIndex(int seasonIndex)
+        private static void SuppressFirstSeasonUpdate(EnvironmentConditions env)
+        {
+            try
+            {
+                if (env != null && FirstSeasonUpdateField != null)
+                    FirstSeasonUpdateField.SetValue(env, false);
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, "SeasonsManager@SuppressFirstSeasonUpdate");
+            }
+        }
+
+        private bool ApplySeasonIndex(int seasonIndex)
         {
             EnvironmentConditions env = EnvironmentConditions.Instance;
             if (env == null)
-                return;
+                return false;
 
             if (seasonIndex >= 0 && seasonIndex < env.Seasons.Count)
             {
                 env.CurrentSeasonIndex = seasonIndex;
-                return;
+                return true;
             }
 
             int fallback = GetNotNullSeasonID();
             if (fallback >= 0)
+            {
                 env.CurrentSeasonIndex = fallback;
+#if DEBUG
+                OutwardGameSettings.LogMessage($"SeasonsManager@ApplySeasonIndex fallback requested={seasonIndex} applied={fallback} count={env.Seasons.Count}");
+#endif
+            }
+            return false;
         }
 
         private static int GetReusableNullSeasonSlotIndex()
@@ -697,6 +829,41 @@ namespace OutwardGameSettings.Managers
 
             return -1;
         }
+
+        private static int GetSeasonAreaKey(EnvironmentConditions env)
+        {
+            if (env == null)
+                return -1;
+
+            if (env.SeasonAreaID >= 0)
+                return env.SeasonAreaID;
+
+            try
+            {
+                AreaManager areaManager = AreaManager.Instance;
+                if (areaManager?.CurrentArea != null)
+                {
+                    AreaManager.AreaEnum areaEnum = AreasHelper.GetAreaEnumFromArea(areaManager.CurrentArea);
+                    if (areaEnum != (AreaManager.AreaEnum)(-1))
+                        return -10000 - (int)areaEnum;
+                }
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, "SeasonsManager@GetSeasonAreaKey");
+            }
+
+            return -1;
+        }
+
+#if DEBUG
+        internal static int Debug_GetSeasonAreaKeyForArea(AreaManager.AreaEnum areaEnum)
+        {
+            if (areaEnum == (AreaManager.AreaEnum)(-1))
+                return -1;
+            return -10000 - (int)areaEnum;
+        }
+#endif
 
         private SeasonAreaState GetOrCreateState(int seasonAreaID)
         {

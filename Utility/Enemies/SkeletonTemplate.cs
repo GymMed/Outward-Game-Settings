@@ -1,4 +1,5 @@
 using OutwardGameSettings.Managers;
+using OutwardGameSettings.Serializable;
 using OutwardGameSettings.Utility.Enemies.Data;
 using OutwardGameSettings.Utility.Enemies.Defense.Stats;
 using OutwardGameSettings.Utility.Enemies.Loot;
@@ -85,7 +86,6 @@ namespace OutwardGameSettings.Utility.Enemies
                 }
 
                 ApplySkeletonWeaponDropPolicy();
-                ApplySkeletonDropTable(type);
                 SpawnOrReset(characterUid);
             }
             catch (Exception e)
@@ -108,6 +108,57 @@ namespace OutwardGameSettings.Utility.Enemies
         }
 
         public override EnemyDefensiveStats DefensiveStats => _currentDefensiveStats;
+
+        public override void PrepareRestoreSpawn(EnemySpawnRecord record)
+        {
+            base.PrepareRestoreSpawn(record);
+
+            try
+            {
+                _currentType = ResolveSkeletonType(record);
+
+                // Prefer the saved stats (applied to the template by the base restore) so a later
+                // ApplyStats/re-registration cannot fall back to type defaults and clobber them.
+                if (_currentType.HasValue && _currentDefensiveStats == null)
+                {
+                    _currentDefensiveStats = record?.DefensiveStats?.Clone();
+                    if (_currentDefensiveStats == null
+                        && SkeletonTypesHelper.types.TryGetValue(_currentType.Value, out SkeletonTypeData typeData))
+                    {
+                        _currentDefensiveStats = typeData.DefensiveStats?.Clone();
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, "SkeletonTemplate@PrepareRestoreSpawn");
+            }
+        }
+
+        protected override void ApplyDropTables()
+        {
+            try
+            {
+                if (Template == null)
+                    return;
+
+                SkeletonTypes type = _currentType ?? ResolveSkeletonType(null);
+                _currentType = type;
+                ApplySkeletonDropTable(type);
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, "SkeletonTemplate@ApplyDropTables");
+            }
+        }
+
+        private SkeletonTypes ResolveSkeletonType(EnemySpawnRecord record)
+        {
+            if (SkeletonTypeResolver.TryResolve(Character, record, Template, record?.SpawnName ?? Template?.Name, out SkeletonTypes resolved))
+                return resolved;
+
+            return _currentType ?? SkeletonTypes.Simple;
+        }
 
         protected virtual float RandomVisualChancePercent => 20f;
 
@@ -155,6 +206,11 @@ namespace OutwardGameSettings.Utility.Enemies
                     return;
                 }
             }
+        }
+
+        protected override void ApplyWeaponDropPolicy()
+        {
+            // Skeleton weapon drop policy is applied with skeleton-specific context.
         }
 
         private void ApplySkeletonWeaponDropPolicy()

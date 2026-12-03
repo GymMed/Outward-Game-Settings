@@ -203,7 +203,7 @@ namespace OutwardGameSettings.Utility.Enemies
             base.ApplyRestoreEquipment(record);
         }
 
-        protected override void ApplyRestoreEquipmentSlot(int slotId, int itemId)
+        protected override void ApplyRestoreEquipmentSlot(EquipmentSlot.EquipmentSlotIDs slot, int itemId)
         {
             if (itemId <= 0 || Template == null)
                 return;
@@ -211,12 +211,12 @@ namespace OutwardGameSettings.Utility.Enemies
             // Shared policy (DIP): reserved Troglodyte armor on a bandit is disallowed.
             if (ArmorSelectionPolicy.IsAllowed(itemId))
             {
-                base.ApplyRestoreEquipmentSlot(slotId, itemId);
+                base.ApplyRestoreEquipmentSlot(slot, itemId);
                 return;
             }
 
-            if (ArmorSelectionPolicy.TryReplace(itemId, slotId, out int replacementId))
-                base.ApplyRestoreEquipmentSlot(slotId, replacementId);
+            if (ArmorSelectionPolicy.TryReplace(itemId, (int)slot, out int replacementId))
+                base.ApplyRestoreEquipmentSlot(slot, replacementId);
             // cannot restore disallowed armor; do NOT clear existing field / destroy original model.
         }
 

@@ -12,9 +12,13 @@ namespace OutwardGameSettings.Serializable
     public class EnemySpawnSaveData
     {
         /// <summary>Schema version for the WHOLE document (not per record).</summary>
-        public const int CurrentSaveVersion = 1;
+        public const int CurrentSaveVersion = 2;
 
-        public int SaveVersion = CurrentSaveVersion;
+        /// <summary>
+        /// 0 means the document predates the version field; migration treats it as version 1.
+        /// The save path always stamps <see cref="CurrentSaveVersion"/> before writing.
+        /// </summary>
+        public int SaveVersion;
         public List<EnemySpawnRecord> Records = new List<EnemySpawnRecord>();
     }
 }

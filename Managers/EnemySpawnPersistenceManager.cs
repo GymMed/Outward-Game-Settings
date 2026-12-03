@@ -701,6 +701,14 @@ namespace OutwardGameSettings.Managers
             if (character == null || IsCharacterDead(character))
                 yield break;
 
+            // Attach fixer early (OCD-like order): fixers present before equipment restore.
+            try { EnemyAnimationFixHelper.Schedule(character, $"restore-early:{uid}"); } catch (Exception ex) { LogService.LogException(ex, "EnemySpawnPersistenceManager@ApplyStateWhenReady.ScheduleEarly"); }
+
+            // Let SideLoader/template spawn settle before touching equipment (OCD lifecycle uses delayed apply).
+            yield return new WaitForSeconds(0.5f);
+            if (character == null || IsCharacterDead(character))
+                yield break;
+
             IEnumerator applyRoutine = null;
             try
             {
@@ -748,7 +756,8 @@ namespace OutwardGameSettings.Managers
 #if DEBUG
                     OutwardGameSettings.LogMessage($"EnemySpawnPersistenceManager@SepFixerAudit uid='{uid}' name='{character.name}' sepInstalled={EnemyModCompatibility.IsSepInstalled} fixers='{EnemyModCompatibility.DescribeSepCharacterFixers(character)}'");
 #endif
-                    EnemyAnimationFixHelper.Schedule(character, $"restore:{uid}");
+                    EnemyEquipmentVisualRefresher.Refresh(character);
+                    try { EnemySpawnStateService.ReapplyWeaponDropPolicy(record, character); } catch (Exception ex) { LogService.LogException(ex, "EnemySpawnPersistenceManager@ApplyStateWhenReady.ReapplyWeaponDropPolicy"); }
                     EnemySpawnStateService.Capture(record, character);
                     MarkSceneDirty(SceneOf(uid));
 #if DEBUG

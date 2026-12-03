@@ -18,6 +18,10 @@ namespace OutwardGameSettings.Utility.Enemies.Loot.Policies
                 if (context == null || context.WeaponItemId <= 0)
                     return false;
 
+                // Ghosts should never drop their originally hardcoded template weapons.
+                if (context.Faction == Character.Factions.CorruptionSpirit && IsGhostHardcodedWeapon(context.WeaponItemId))
+                    return false;
+
                 // Troglodytes: if a random non-default weapon was assigned, do not drop it.
                 if (context.IsRandomizedWeapon && context.DefaultWeaponItemId.HasValue
                     && context.WeaponItemId != context.DefaultWeaponItemId.Value)
@@ -92,6 +96,12 @@ namespace OutwardGameSettings.Utility.Enemies.Loot.Policies
             int weaponValue = Mathf.Max(0, itemPrefab.RawCurrentValue);
             float maxAllowed = worth / divisor;
             return weaponValue <= maxAllowed;
+        }
+
+        private static bool IsGhostHardcodedWeapon(int weaponItemId)
+        {
+            // GhostTemplate hardcoded default weapons.
+            return weaponItemId == 2000042 || weaponItemId == 2010002;
         }
     }
 }

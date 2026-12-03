@@ -325,6 +325,12 @@ namespace OutwardGameSettings.Managers
                 if (equipment == null)
                     return;
 
+                // Capture one entry per canonical slot. The item prefab's EquipSlot is authoritative:
+                // a two-handed weapon is tracked by both hand slots, so using the saved slot id here
+                // would persist the same weapon twice.
+                Dictionary<EquipmentSlot.EquipmentSlotIDs, int> captured =
+                    new Dictionary<EquipmentSlot.EquipmentSlotIDs, int>();
+
                 foreach (EquipmentSlot.EquipmentSlotIDs slotId in Enum.GetValues(typeof(EquipmentSlot.EquipmentSlotIDs)))
                 {
                     try
@@ -333,18 +339,29 @@ namespace OutwardGameSettings.Managers
                             continue;
 
                         EquipmentSlot slot = equipment.GetMatchingSlot(slotId);
-                        if (slot == null || !slot.HasItemEquipped)
+                        if (slot == null)
                             continue;
 
-                        int itemId = slot.EquippedItemID;
-                        if (itemId <= 0)
-                            continue;
-
-                        record.EquippedItems.Add(new EnemySpawnEquipmentEntry
+                        global::Equipment occupant = global::OutwardGameSettings.Utility.Enemies.Equipment.SlotOccupantResolver.GetSettled(slot);
+                        if (occupant == null)
                         {
-                            SlotId = (int)slotId,
-                            ItemId = itemId
-                        });
+                            List<global::Equipment> candidates =
+                                global::OutwardGameSettings.Utility.Enemies.Equipment.SlotOccupantResolver.GetCandidates(slot);
+                            if (candidates.Count > 0)
+                                occupant = candidates[0];
+                        }
+
+                        if (occupant == null || occupant.ItemID <= 0)
+                            continue;
+
+                        EquipmentSlot.EquipmentSlotIDs canonical =
+                            global::OutwardGameSettings.Utility.Enemies.Equipment.EquipmentSlotResolver.Resolve(slotId, occupant);
+
+                        if (!EquipmentSlotCompatibility.IsValidSlot(canonical))
+                            continue;
+
+                        if (!captured.ContainsKey(canonical))
+                            captured[canonical] = occupant.ItemID;
                     }
                     catch (Exception ex)
                     {
@@ -354,6 +371,15 @@ namespace OutwardGameSettings.Managers
                         LogService.LogException(ex, "guarded");
 #endif
                     }
+                }
+
+                foreach (KeyValuePair<EquipmentSlot.EquipmentSlotIDs, int> pair in captured)
+                {
+                    record.EquippedItems.Add(new EnemySpawnEquipmentEntry
+                    {
+                        SlotId = (int)pair.Key,
+                        ItemId = pair.Value
+                    });
                 }
             }
             catch (Exception ex)
@@ -516,9 +542,23 @@ namespace OutwardGameSettings.Managers
                 if (items == null)
                     return;
 
+                HashSet<int> equippedIds = new HashSet<int>();
+                HashSet<Item> slotInstances = new HashSet<Item>();
+                CollectEquippedOccupants(character?.Inventory?.Equipment, equippedIds, slotInstances);
+
                 foreach (Item item in items)
                 {
                     if (item == null || item.ItemID <= 0)
+                        continue;
+
+                    // Never persist a worn item or a copy of one back into the pouch record.
+                    // EquipmentSlot.Equip displaces a replaced item to its previous container
+                    // (the pouch), which is what previously made worn gear grow as loot on every
+                    // restore cycle. The slot/ID check is the cleanup gate for those leaked copies.
+                    if (slotInstances.Contains(item) || item.IsEquipped)
+                        continue;
+
+                    if (item is global::Equipment && equippedIds.Contains(item.ItemID))
                         continue;
 
                     record.PouchItems.Add(new EnemySpawnPouchItem
@@ -534,6 +574,49 @@ namespace OutwardGameSettings.Managers
 #if DEBUG
                 OutwardGameSettings.LogMessage(ex.ToString());
 #endif
+            }
+        }
+
+        private static void CollectEquippedOccupants(
+            CharacterEquipment equipment,
+            HashSet<int> equippedIds,
+            HashSet<Item> slotInstances)
+        {
+            if (equipment == null)
+                return;
+
+            foreach (EquipmentSlot.EquipmentSlotIDs slotId in Enum.GetValues(typeof(EquipmentSlot.EquipmentSlotIDs)))
+            {
+                if (slotId == EquipmentSlot.EquipmentSlotIDs.Count)
+                    continue;
+
+                try
+                {
+                    EquipmentSlot slot = equipment.GetMatchingSlot(slotId);
+                    if (slot == null)
+                        continue;
+
+                    List<global::Equipment> candidates =
+                        global::OutwardGameSettings.Utility.Enemies.Equipment.SlotOccupantResolver.GetCandidates(slot);
+
+                    for (int i = 0; i < candidates.Count; i++)
+                    {
+                        global::Equipment candidate = candidates[i];
+                        if (candidate == null || candidate.ItemID <= 0)
+                            continue;
+
+                        equippedIds.Add(candidate.ItemID);
+                        slotInstances.Add(candidate);
+                    }
+                }
+                catch (Exception ex)
+                {
+#if DEBUG
+                    OutwardGameSettings.LogMessage($"EnemySpawnStateService@CollectEquippedOccupants failed slot='{slotId}': {ex.Message}");
+#else
+                    LogService.LogException(ex, "guarded");
+#endif
+                }
             }
         }
 
@@ -589,14 +672,22 @@ namespace OutwardGameSettings.Managers
                 if (record.PouchItems.Count == 0)
                     return;
 
-                HashSet<string> existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                // Compare total quantity per item id, not exact stack pairs: N saved entries for
+                // one id must not create N extra stacks when the pouch already holds part of them.
+                Dictionary<int, int> existing = new Dictionary<int, int>();
                 List<Item> currentItems = pouch.GetContainedItems();
                 if (currentItems != null)
                 {
                     foreach (Item current in currentItems)
                     {
-                        if (current != null && current.ItemID > 0)
-                            existing.Add(current.ItemID + ":" + Mathf.Max(1, GetItemStackCount(current)));
+                        if (current == null || current.ItemID <= 0)
+                            continue;
+
+                        int stack = Mathf.Max(1, GetItemStackCount(current));
+                        if (existing.TryGetValue(current.ItemID, out int currentQuantity))
+                            existing[current.ItemID] = currentQuantity + stack;
+                        else
+                            existing[current.ItemID] = stack;
                     }
                 }
 
@@ -605,9 +696,17 @@ namespace OutwardGameSettings.Managers
                     if (pouchItem == null || pouchItem.ItemId <= 0)
                         continue;
 
-                    string key = pouchItem.ItemId + ":" + Mathf.Max(1, pouchItem.Quantity);
-                    if (existing.Contains(key))
+                    int required = Mathf.Max(1, pouchItem.Quantity);
+                    existing.TryGetValue(pouchItem.ItemId, out int present);
+
+                    if (present >= required)
+                    {
+                        existing[pouchItem.ItemId] = present - required;
                         continue;
+                    }
+
+                    int missing = required - present;
+                    existing[pouchItem.ItemId] = 0;
 
                     Item generated = null;
                     if (!TryGenerateOwnedItem(pouchItem.ItemId, character, "restore-pouch", out generated) || generated == null)
@@ -617,7 +716,7 @@ namespace OutwardGameSettings.Managers
                     {
                         generated.ChangeParent(pouch.transform);
                         generated.transform.localPosition = Vector3.zero;
-                        TrySetItemStackCount(generated, Mathf.Max(1, pouchItem.Quantity));
+                        TrySetItemStackCount(generated, missing);
                     }
                     catch (Exception ex)
                     {
@@ -635,11 +734,11 @@ namespace OutwardGameSettings.Managers
             }
         }
 
-        private static void ReapplyWeaponDropPolicy(EnemySpawnRecord record, Character character)
+        internal static void ReapplyWeaponDropPolicy(EnemySpawnRecord record, Character character)
         {
             try
             {
-                if (record == null || character == null)
+                if (character == null)
                     return;
 
                 int weaponId = GetEquippedMainWeaponId(character);
@@ -661,11 +760,18 @@ namespace OutwardGameSettings.Managers
                 bool shouldDrop = global::OutwardGameSettings.Utility.Enemies.Loot.Policies.WeaponDropPolicy.Instance.ShouldDropWeapon(context);
 
                 LootableOnDeath lootable = character.GetComponentInChildren<LootableOnDeath>(true);
+                if (lootable == null)
+                    lootable = character.GetComponent<LootableOnDeath>();
                 if (lootable != null)
+                {
                     lootable.DropWeapons = shouldDrop;
-
+                }
 #if DEBUG
-                OutwardGameSettings.LogMessage($"EnemySpawnStateService@ReapplyWeaponDropPolicy uid='{character.UID}' recordUid='{record.SpawnedCharacterUID}' weapon={weaponId} default={defaultWeaponId?.ToString() ?? "null"} randomNonDefault={isRandomNonDefault} drop={shouldDrop}");
+                else
+                {
+                    OutwardGameSettings.LogMessage($"EnemySpawnStateService@ReapplyWeaponDropPolicy no LootableOnDeath uid='{character.UID}' recordUid='{record?.SpawnedCharacterUID ?? "null"}' drop={shouldDrop}");
+                }
+                OutwardGameSettings.LogMessage($"EnemySpawnStateService@ReapplyWeaponDropPolicy uid='{character.UID}' recordUid='{record?.SpawnedCharacterUID ?? "null"}' weapon={weaponId} default={defaultWeaponId?.ToString() ?? "null"} randomNonDefault={isRandomNonDefault} drop={shouldDrop} lootable={(lootable != null)}");
 #endif
             }
             catch (Exception ex)
@@ -730,24 +836,17 @@ namespace OutwardGameSettings.Managers
 
         private static bool TryGetTroglodyteTypeFromRecord(EnemySpawnRecord record, out global::OutwardGameSettings.Utility.Enums.TroglodyteTypes type)
         {
-            type = global::OutwardGameSettings.Utility.Enums.TroglodyteTypes.Simple;
             try
             {
-                string name = record?.SpawnName ?? string.Empty;
-                foreach (global::OutwardGameSettings.Utility.Enums.TroglodyteTypes candidate in Enum.GetValues(typeof(global::OutwardGameSettings.Utility.Enums.TroglodyteTypes)))
-                {
-                    if (name.IndexOf(candidate.ToString(), StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        type = candidate;
-                        return true;
-                    }
-                }
+                if (global::OutwardGameSettings.Utility.Enemies.TroglodyteTypeResolver.TryResolve(null, record, record?.SpawnName, out type))
+                    return true;
             }
             catch (Exception ex)
             {
                 LogService.LogException(ex, "EnemySpawnStateService@TryGetTroglodyteTypeFromRecord");
             }
 
+            type = global::OutwardGameSettings.Utility.Enums.TroglodyteTypes.Simple;
             return false;
         }
 
@@ -835,63 +934,20 @@ namespace OutwardGameSettings.Managers
             if (record.EquippedItems.Count == 0)
                 yield break;
 
-            Dictionary<int, int> desiredBySlot = BuildDesiredEquipmentMap(record);
+            Dictionary<EquipmentSlot.EquipmentSlotIDs, int> desiredBySlot = BuildDesiredEquipmentMap(record);
+            if (desiredBySlot.Count == 0)
+                yield break;
+
             int processed = 0;
-
-            foreach (EquipmentSlot.EquipmentSlotIDs slotId in Enum.GetValues(typeof(EquipmentSlot.EquipmentSlotIDs)))
-            {
-                if (!IsAlive(character))
-                    yield break;
-
-                if (slotId == EquipmentSlot.EquipmentSlotIDs.Count)
-                    continue;
-
-                try
-                {
-                    int slotKey = (int)slotId;
-                    EquipmentSlot slot = character.Inventory?.Equipment?.GetMatchingSlot(slotId);
-                    if (slot == null)
-                        continue;
-
-                    desiredBySlot.TryGetValue(slotKey, out int desiredItemId);
-
-                    if (slot.HasItemEquipped && desiredItemId > 0 && slot.EquippedItemID == desiredItemId)
-                        continue;
-
-                    if (!desiredBySlot.ContainsKey(slotKey))
-                    {
-                        // Do NOT strip original template/unmapped equipment. Only reconcile slots
-                        // that have a validated saved replacement. Preserve original model.
-                        continue;
-                    }
-
-                    // Do not unequip/destroy here. TryEquipItem unequips only a slot once a
-                    // validated replacement exists, and preserves original on failure.
-                }
-                catch (Exception ex)
-                {
-                    OutwardGameSettings.LogMessage($"EnemySpawnStateService@ApplyEquipmentCoroutine unequip failed uid='{character?.UID}' slot='{slotId}': {ex.Message}");
-#if DEBUG
-                    OutwardGameSettings.LogMessage(ex.ToString());
-#endif
-                }
-
-                processed++;
-                if (processed % 2 == 0)
-                    yield return null;
-            }
-
-            foreach (KeyValuePair<int, int> pair in desiredBySlot)
+            foreach (KeyValuePair<EquipmentSlot.EquipmentSlotIDs, int> pair in desiredBySlot)
             {
                 if (!IsAlive(character))
                     yield break;
 
                 try
                 {
-                    EquipmentSlot slot = character.Inventory?.Equipment?.GetMatchingSlot((EquipmentSlot.EquipmentSlotIDs)pair.Key);
-                    if (slot != null && slot.HasItemEquipped && slot.EquippedItemID == pair.Value)
-                        continue;
-
+                    // TryEquipItem is idempotent: it settles an existing slot child, keeps an
+                    // already-correct occupant, or generates a validated replacement exactly once.
                     TryEquipItem(character, pair.Key, pair.Value, record.SpawnedCharacterUID);
                 }
                 catch (Exception ex)
@@ -908,45 +964,9 @@ namespace OutwardGameSettings.Managers
             }
         }
 
-        private static Dictionary<int, int> BuildDesiredEquipmentMap(EnemySpawnRecord record)
+        private static Dictionary<EquipmentSlot.EquipmentSlotIDs, int> BuildDesiredEquipmentMap(EnemySpawnRecord record)
         {
-            Dictionary<int, int> desiredBySlot = new Dictionary<int, int>();
-            if (record?.EquippedItems == null)
-                return desiredBySlot;
-
-            foreach (EnemySpawnEquipmentEntry entry in record.EquippedItems)
-            {
-                try
-                {
-                    if (entry == null || entry.ItemId <= 0)
-                        continue;
-
-                    desiredBySlot[entry.SlotId] = entry.ItemId;
-                }
-                catch (Exception ex)
-                {
-                    // cannot silently drop; report and skip malformed entry
-                    LogService.LogException(ex, "malformed equipment entry in saved map");
-                }
-            }
-
-            return desiredBySlot;
-        }
-
-        private static bool IsTemplateMappedEquipmentSlot(EquipmentSlot.EquipmentSlotIDs slotId)
-        {
-            switch (slotId)
-            {
-                case EquipmentSlot.EquipmentSlotIDs.Helmet:
-                case EquipmentSlot.EquipmentSlotIDs.Chest:
-                case EquipmentSlot.EquipmentSlotIDs.Foot:
-                case EquipmentSlot.EquipmentSlotIDs.Back:
-                case EquipmentSlot.EquipmentSlotIDs.RightHand:
-                case EquipmentSlot.EquipmentSlotIDs.LeftHand:
-                    return true;
-                default:
-                    return false;
-            }
+            return global::OutwardGameSettings.Utility.Enemies.Equipment.EquipmentRestoreMapBuilder.Build(record?.EquippedItems);
         }
 
         public static void ApplySkills(EnemySpawnRecord record, Character character)
@@ -1168,10 +1188,11 @@ namespace OutwardGameSettings.Managers
         }
 
         /// <summary>
-        /// Unequip only; does NOT destroy original equipment/model. Callers must only call after a
-        /// validated replacement is ready, and restore original on failure.
+        /// Clears the slot's equipped pointer without moving or destroying the current item.
+        /// Callers detach the old occupant themselves so <see cref="EquipmentSlot.Equip"/> cannot
+        /// push it into its previous container (the pouch) while a replacement settles.
         /// </summary>
-        private static void UnequipOnly(EquipmentSlot slot)
+        private static void ClearSlotState(EquipmentSlot slot)
         {
             try
             {
@@ -1182,22 +1203,39 @@ namespace OutwardGameSettings.Managers
             }
             catch (Exception ex)
             {
-                LogService.LogException(ex, "UnequipOnly failed");
+                LogService.LogException(ex, "EnemySpawnStateService@ClearSlotState");
             }
         }
 
         /// <summary>Equipment restoration gate (DIP, OCP).</summary>
         public static IEquipmentRestoreGate EquipmentRestoreGate { get; set; } = new EquipmentRestoreGate();
 
-        private static void TryEquipItem(Character character, int slotId, int itemId, string recordUid)
+        private static void TryEquipItem(
+            Character character,
+            EquipmentSlot.EquipmentSlotIDs savedSlot,
+            int itemId,
+            string recordUid)
         {
-            Item generatedItem = null;
+            List<global::Equipment> oldOccupants = new List<global::Equipment>();
+            global::Equipment generatedItem = null;
+
             try
             {
                 if (!IsAlive(character) || character.Inventory?.Equipment == null)
                     return;
 
-                EquipmentSlot targetSlot = character.Inventory.Equipment.GetMatchingSlot((EquipmentSlot.EquipmentSlotIDs)slotId);
+                Item prefab = global::OutwardGameSettings.Utility.Enemies.Equipment.EquipmentPrefabLookup.Get(itemId);
+                EquipmentSlot.EquipmentSlotIDs slotId =
+                    global::OutwardGameSettings.Utility.Enemies.Equipment.EquipmentSlotResolver.Resolve(savedSlot, prefab);
+
+                if (!EquipmentSlotCompatibility.IsValidSlot(slotId))
+                {
+                    LogService.LogError($"invalid restore slot uid='{character.UID}' recordUid='{recordUid}' savedSlot={savedSlot} item={itemId}");
+                    return;
+                }
+
+                CharacterEquipment characterEquipment = character.Inventory.Equipment;
+                EquipmentSlot targetSlot = characterEquipment.GetMatchingSlot(slotId);
                 if (targetSlot == null)
                 {
 #if DEBUG
@@ -1206,40 +1244,69 @@ namespace OutwardGameSettings.Managers
                     return;
                 }
 
-                if (targetSlot.HasItemEquipped && targetSlot.EquippedItemID == itemId)
+                global::Equipment settled = global::OutwardGameSettings.Utility.Enemies.Equipment.SlotOccupantResolver.GetSettled(targetSlot);
+                if (settled != null && settled.ItemID == itemId)
+                {
+                    CleanupRedundantOccupants(characterEquipment, targetSlot, slotId, prefab, settled);
                     return;
+                }
 
+                // SideLoader parents template equipment to the slot without settling it. Prefer that
+                // existing child over generating a second instance of the same item.
+                global::Equipment matching = global::OutwardGameSettings.Utility.Enemies.Equipment.SlotOccupantResolver.FindMatching(
+                    targetSlot, itemId, includeSettled: false);
+
+                if (matching != null && EquipmentSlotCompatibility.IsSlotCompatible(matching, slotId))
+                {
 #if DEBUG
-                OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem begin uid='{character.UID}' recordUid='{recordUid}' slot={slotId} item={itemId}");
+                    OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem settle-existing uid='{character.UID}' recordUid='{recordUid}' slot={slotId} item={itemId} itemUid='{matching.UID}'");
 #endif
+                    PrepareSlotsForReplacement(characterEquipment, targetSlot, slotId, prefab, matching, oldOccupants);
+                    TrySettle(matching, targetSlot);
 
-                if (!TryGenerateOwnedItem(itemId, character, $"equip-slot-{slotId}", out generatedItem))
+                    if (IsOccupant(targetSlot, itemId))
+                    {
+                        DestroyOccupants(oldOccupants);
+#if DEBUG
+                        OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem settled uid='{character.UID}' recordUid='{recordUid}' slot={slotId} item={itemId} itemUid='{matching.UID}'");
+#endif
+                        return;
+                    }
+
+                    OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem could not settle existing uid='{character?.UID}' recordUid='{recordUid}' slot={slotId} item={itemId}");
+                    ClearReplacementSlots(characterEquipment, matching);
+                    RestoreOccupants(characterEquipment, oldOccupants);
+                    return;
+                }
+
+                if (!TryGenerateOwnedItem(itemId, character, $"equip-slot-{slotId}", out Item generated) || generated == null)
                     return;
 
-                Equipment equipmentItem = generatedItem as Equipment;
-                if (equipmentItem == null)
+                generatedItem = generated as global::Equipment;
+                if (generatedItem == null)
                 {
                     // "certain type": restoring a non-Equipment item would break/crash; error + skip.
-                    LogService.LogError($"generated non-equipment uid='{character.UID}' slot={slotId} item={itemId} type={generatedItem?.GetType().Name}; skipping");
-                    SafeDestroyItem(generatedItem);
+                    LogService.LogError($"generated non-equipment uid='{character.UID}' slot={slotId} item={itemId} type={generated?.GetType().Name}; skipping");
+                    SafeDestroyItem(generated);
                     return;
                 }
 
                 // Part-1 gate: restoring that weapon/equipment is certain type + slot-compatible + can equip.
                 EquipmentRestoreDecision restoreDecision = EquipmentRestoreGate.Evaluate(new EquipmentRestoreContext
                 {
-                    Slot = (EquipmentSlot.EquipmentSlotIDs)slotId,
+                    Slot = slotId,
                     ItemId = itemId,
                     RecordUid = recordUid,
                     Character = character,
-                    Equipment = equipmentItem,
-                    Prefab = ResourcesPrefabManager.Instance?.GetItemPrefab(itemId.ToString())
+                    Equipment = generatedItem,
+                    Prefab = prefab
                 });
 
                 if (!restoreDecision.Allowed)
                 {
                     LogService.LogError($"cannot restore equipment uid='{character.UID}' slot={slotId} item={itemId}; skipping: {restoreDecision.Reason}");
                     SafeDestroyItem(generatedItem);
+                    generatedItem = null;
                     return;
                 }
 
@@ -1261,68 +1328,253 @@ namespace OutwardGameSettings.Managers
                     }
                 }
 
-                if (targetSlot.HasItemEquipped && targetSlot.EquippedItemID != itemId)
-                {
-#if DEBUG
-                    OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem UnequipOnly uid='{character.UID}' slot={slotId} current={targetSlot.EquippedItemID} desired={itemId}");
-#endif
-                    UnequipOnly(targetSlot);
-                }
+                PrepareSlotsForReplacement(characterEquipment, targetSlot, slotId, prefab, generatedItem, oldOccupants);
 
-                if (!targetSlot.HasItemEquipped)
-                {
-                    try
-                    {
-#if DEBUG
-                        OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem slot.Equip uid='{character.UID}' slot={slotId} item={itemId} itemUid='{equipmentItem.UID}'");
-#endif
-                        targetSlot.Equip(equipmentItem);
-                    }
-                    catch (Exception slotEquipEx)
-                    {
-                        OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem slot.Equip failed uid='{character?.UID}' slot={slotId} item={itemId}: {slotEquipEx.Message}");
-#if DEBUG
-                        OutwardGameSettings.LogMessage(slotEquipEx.ToString());
-#endif
-                    }
-                }
+                // The clean single-equip path: ChangeParent + ForceUpdateParentChange drives
+                // EquipmentSlot.Equip exactly once. Never call slot.Equip/Inventory.EquipItem too.
+                characterEquipment.ForceEquipItem(generatedItem);
 
-                if (!equipmentItem.IsEquipped)
+                if (IsOccupant(targetSlot, itemId))
                 {
-                    try
-                    {
+                    DestroyOccupants(oldOccupants);
 #if DEBUG
-                        OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem Inventory.EquipItem uid='{character.UID}' slot={slotId} item={itemId} itemUid='{equipmentItem.UID}'");
+                    OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem equipped uid='{character.UID}' recordUid='{recordUid}' slot={slotId} item={itemId} itemUid='{generatedItem.UID}'");
 #endif
-                        character.Inventory.EquipItem(equipmentItem, false);
-                    }
-                    catch (Exception equipEx)
-                    {
-                        OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem Inventory.EquipItem failed uid='{character?.UID}' slot={slotId} item={itemId}: {equipEx.Message}");
-#if DEBUG
-                        OutwardGameSettings.LogMessage(equipEx.ToString());
-#endif
-                    }
-                }
-
-                if (!equipmentItem.IsEquipped)
-                {
-                    OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem could not equip uid='{character?.UID}' recordUid='{recordUid}' slot={slotId} item={itemId}; destroying generated item");
-                    SafeDestroyItem(equipmentItem);
                     return;
                 }
 
-#if DEBUG
-                OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem equipped uid='{character.UID}' recordUid='{recordUid}' slot={slotId} item={itemId} itemUid='{equipmentItem.UID}'");
-#endif
+                OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem could not equip uid='{character?.UID}' recordUid='{recordUid}' slot={slotId} item={itemId}; restoring original");
+                ClearReplacementSlots(characterEquipment, generatedItem);
+                SafeDestroyItem(generatedItem);
+                generatedItem = null;
+                RestoreOccupants(characterEquipment, oldOccupants);
             }
             catch (Exception ex)
             {
-                OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem failed uid='{character?.UID}' recordUid='{recordUid}' slot={slotId} item={itemId}: {ex.Message}");
+                OutwardGameSettings.LogMessage($"EnemySpawnStateService@TryEquipItem failed uid='{character?.UID}' recordUid='{recordUid}' slot={savedSlot} item={itemId}: {ex.Message}");
+                ClearReplacementSlots(character?.Inventory?.Equipment, generatedItem);
                 SafeDestroyItem(generatedItem);
+                RestoreOccupants(character?.Inventory?.Equipment, oldOccupants);
 #if DEBUG
                 OutwardGameSettings.LogMessage(ex.ToString());
 #endif
+            }
+        }
+
+        /// <summary>
+        /// Clears the slot state left behind by a failed replacement. A two-handed weapon also
+        /// owns the off-hand, so that slot must be cleared before the previous occupants are
+        /// restored; otherwise the failed item stays associated with the off-hand.
+        /// </summary>
+        private static void ClearReplacementSlots(CharacterEquipment equipment, global::Equipment replacement)
+        {
+            if (equipment == null || replacement == null)
+                return;
+
+            ClearSlotState(equipment.GetMatchingSlot(replacement.EquipSlot));
+
+            if (!replacement.TwoHanded)
+                return;
+
+            ClearSlotState(equipment.GetMatchingSlot(EquipmentSlot.EquipmentSlotIDs.LeftHand));
+        }
+
+        private static void CleanupRedundantOccupants(
+            CharacterEquipment equipment,
+            EquipmentSlot targetSlot,
+            EquipmentSlot.EquipmentSlotIDs slotId,
+            Item prefab,
+            global::Equipment keep)
+        {
+            List<global::Equipment> extras = new List<global::Equipment>();
+            CollectOtherOccupants(targetSlot, keep, extras);
+
+            EquipmentSlot offHandSlot = GetOffHandSlot(equipment, slotId, prefab);
+            if (offHandSlot != null)
+            {
+                global::Equipment offHandSettled =
+                    global::OutwardGameSettings.Utility.Enemies.Equipment.SlotOccupantResolver.GetSettled(offHandSlot);
+
+                if (offHandSettled != null && !ReferenceEquals(offHandSettled, keep))
+                    ClearSlotState(offHandSlot);
+
+                CollectOtherOccupants(offHandSlot, keep, extras);
+            }
+
+            DetachOccupants(extras);
+            DestroyOccupants(extras);
+        }
+
+        private static void PrepareSlotsForReplacement(
+            CharacterEquipment equipment,
+            EquipmentSlot targetSlot,
+            EquipmentSlot.EquipmentSlotIDs slotId,
+            Item prefab,
+            global::Equipment keep,
+            List<global::Equipment> oldOccupants)
+        {
+            if (equipment == null || targetSlot == null)
+                return;
+
+            CollectOtherOccupants(targetSlot, keep, oldOccupants);
+
+            EquipmentSlot offHandSlot = GetOffHandSlot(equipment, slotId, prefab);
+            if (offHandSlot != null)
+                CollectOtherOccupants(offHandSlot, keep, oldOccupants);
+
+            // Clear the equipped pointers first, then detach. Otherwise EquipmentSlot.Equip would
+            // move the displaced item to its previous container (pouch) and leak it as loot.
+            ClearSlotState(targetSlot);
+            if (offHandSlot != null)
+                ClearSlotState(offHandSlot);
+
+            DetachOccupants(oldOccupants);
+        }
+
+        private static EquipmentSlot GetOffHandSlot(
+            CharacterEquipment equipment,
+            EquipmentSlot.EquipmentSlotIDs slotId,
+            Item prefab)
+        {
+            if (equipment == null)
+                return null;
+
+            if (slotId != EquipmentSlot.EquipmentSlotIDs.RightHand)
+                return null;
+
+            if (!global::OutwardGameSettings.Utility.Enemies.Equipment.EquipmentHandPairPolicy.OwnsOffHand(prefab))
+                return null;
+
+            return equipment.GetMatchingSlot(EquipmentSlot.EquipmentSlotIDs.LeftHand);
+        }
+
+        private static void CollectOtherOccupants(
+            EquipmentSlot slot,
+            global::Equipment keep,
+            List<global::Equipment> results)
+        {
+            if (slot == null || results == null)
+                return;
+
+            List<global::Equipment> candidates =
+                global::OutwardGameSettings.Utility.Enemies.Equipment.SlotOccupantResolver.GetCandidates(slot);
+
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                global::Equipment candidate = candidates[i];
+                if (candidate == null || ReferenceEquals(candidate, keep))
+                    continue;
+
+                AddUniqueOccupant(results, candidate);
+            }
+        }
+
+        private static void AddUniqueOccupant(List<global::Equipment> results, global::Equipment candidate)
+        {
+            if (results == null || candidate == null)
+                return;
+
+            for (int i = 0; i < results.Count; i++)
+            {
+                if (ReferenceEquals(results[i], candidate))
+                    return;
+            }
+
+            results.Add(candidate);
+        }
+
+        private static void DetachOccupants(List<global::Equipment> occupants)
+        {
+            if (occupants == null)
+                return;
+
+            for (int i = 0; i < occupants.Count; i++)
+            {
+                global::Equipment occupant = occupants[i];
+                if (occupant == null)
+                    continue;
+
+                try
+                {
+                    occupant.transform.SetParent(null, true);
+                }
+                catch (Exception ex)
+                {
+                    LogService.LogException(ex, $"EnemySpawnStateService@DetachOccupants failed item={occupant.ItemID}");
+                }
+            }
+        }
+
+        private static void DestroyOccupants(List<global::Equipment> occupants)
+        {
+            if (occupants == null)
+                return;
+
+            for (int i = 0; i < occupants.Count; i++)
+                SafeDestroyItem(occupants[i]);
+        }
+
+        private static void TrySettle(global::Equipment item, EquipmentSlot slot)
+        {
+            try
+            {
+                if (item == null || slot == null)
+                    return;
+
+                item.ChangeParent(slot.transform);
+                item.ForceUpdateParentChange();
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, $"EnemySpawnStateService@TrySettle failed item={item?.ItemID} slot={slot?.SlotType}");
+            }
+        }
+
+        private static bool IsOccupant(EquipmentSlot slot, int itemId)
+        {
+            try
+            {
+                return slot != null && slot.HasItemEquipped && slot.EquippedItemID == itemId;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void RestoreOccupants(CharacterEquipment equipment, List<global::Equipment> occupants)
+        {
+            if (equipment == null || occupants == null)
+                return;
+
+            for (int i = 0; i < occupants.Count; i++)
+            {
+                global::Equipment occupant = occupants[i];
+                if (occupant == null)
+                    continue;
+
+                try
+                {
+                    EquipmentSlot slot = equipment.GetMatchingSlot(occupant.EquipSlot);
+                    if (slot == null)
+                        continue;
+
+                    if (slot.HasItemEquipped)
+                    {
+                        if (!ReferenceEquals(
+                            global::OutwardGameSettings.Utility.Enemies.Equipment.SlotOccupantResolver.GetSettled(slot),
+                            occupant))
+                            continue;
+                    }
+
+                    ClearSlotState(slot);
+                    occupant.ChangeParent(slot.transform);
+                    occupant.ForceUpdateParentChange();
+                }
+                catch (Exception ex)
+                {
+                    LogService.LogException(ex, $"EnemySpawnStateService@RestoreOccupants failed item={occupant.ItemID}");
+                }
             }
         }
 

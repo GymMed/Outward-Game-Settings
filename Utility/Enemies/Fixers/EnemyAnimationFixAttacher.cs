@@ -6,12 +6,14 @@ using OutwardGameSettings.Utility.Logging;
 namespace OutwardGameSettings.Utility.Enemies.Fixers
 {
     /// <summary>
-    /// One-shot lifecycle host for the OGS animation fallback. Mirrors SEP's component-based
-    /// pattern: no work in Awake, bounded frame-based readiness checks, single execution, self-destruct.
+    /// One-shot lifecycle host for the OGS animation/equipment-visual fallback.
+    /// Runs only when OCD/SEP is absent. Applies once when ready, then a single delayed settle pass.
+    /// Avoids polling maintenance loops that cause load lag and can amplify unsafe refresh behavior.
     /// </summary>
     internal sealed class EnemyAnimationFixAttacher : MonoBehaviour
     {
         private const int MaxFrames = 120;
+        private const float SettleDelaySeconds = 0.75f;
 
         private Character _character;
         private string _context;
@@ -42,60 +44,51 @@ namespace OutwardGameSettings.Utility.Enemies.Fixers
                     yield break;
                 }
 
-                if (IsReady())
+                if (CanApplyNow())
                     break;
 
                 yield return null;
             }
 
-            if (!IsUsable() || !IsReady())
+            if (IsUsable() && CanApplyNow())
             {
-                ReleaseMarker();
-                yield break;
+                EnemyAnimationFixHelper.ApplyCore(_character, _context);
             }
 
-            // Let activation and SideLoader fixer coroutines take their frame before we touch animator state.
-            yield return null;
+            yield return new WaitForSeconds(SettleDelaySeconds);
 
-            if (!IsUsable() || !IsReady())
+            if (IsUsable())
             {
-                ReleaseMarker();
-                yield break;
+                try
+                {
+                    EnemyEquipmentVisualRefresher.Refresh(_character);
+                }
+                catch (Exception ex)
+                {
+                    LogService.LogException(ex, "EnemyAnimationFixAttacher@ApplyWhenReady settle");
+                }
             }
 
-            if (!EnemyModCompatibility.ShouldApplyOgsAnimationFix(_character))
-            {
-                ReleaseMarker();
-                yield break;
-            }
-
-            EnemyAnimationFixHelper.ApplyCore(_character, _context);
-            Destroy(this);
+            ReleaseMarker();
         }
 
         private bool IsUsable()
         {
-            return _character != null &&
-                   !_character.IsDead &&
-                   _character.gameObject.activeInHierarchy;
+            return _character != null && !_character.IsDead && _character.gameObject != null && _character.gameObject.activeInHierarchy;
         }
 
-        private bool IsReady()
+        private bool CanApplyNow()
         {
+            if (!IsUsable())
+                return false;
+
             try
             {
-                if (!_character.Initialized || _character.Inventory == null)
-                    return false;
-
-                Animator animator = _character.Animator;
-                if (animator == null || !animator.isInitialized)
-                    return false;
-
-                return NetworkLevelLoader.Instance == null || NetworkLevelLoader.Instance.IsOverallLoadingDone;
+                return _character.Initialized && _character.Animator != null && _character.Animator.isInitialized;
             }
             catch (Exception ex)
             {
-                LogService.LogException(ex, "IsReady probe failed");
+                LogService.LogException(ex, "animation readiness probe failed");
                 return false;
             }
         }
@@ -104,16 +97,23 @@ namespace OutwardGameSettings.Utility.Enemies.Fixers
         {
             try
             {
-                if (_character != null)
-                {
-                    EnemyAnimationFixMarker marker = _character.GetComponent<EnemyAnimationFixMarker>();
-                    if (marker != null)
-                        Destroy(marker);
-                }
+                EnemyAnimationFixMarker marker = _character != null ? _character.GetComponent<EnemyAnimationFixMarker>() : GetComponent<EnemyAnimationFixMarker>();
+                if (marker != null)
+                    Destroy(marker);
             }
-            catch (Exception ex) { LogService.LogException(ex, "animation attacher"); }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, "animation marker cleanup failed");
+            }
 
-            Destroy(this);
+            try
+            {
+                Destroy(this);
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, "animation attacher cleanup failed");
+            }
         }
     }
 }

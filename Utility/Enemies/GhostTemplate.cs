@@ -54,5 +54,12 @@ namespace OutwardGameSettings.Utility.Enemies
                 Template.Boots_ID = 3200042;
             }
         }
+
+        protected override void ApplyWeaponDropPolicy()
+        {
+            // Ghosts should not drop their originally hardcoded weapons.
+            if (Template != null)
+                Template.DropWeapons = false;
+        }
     }
 }

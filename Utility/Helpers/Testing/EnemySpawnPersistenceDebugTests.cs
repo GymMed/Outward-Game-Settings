@@ -33,6 +33,7 @@ namespace OutwardGameSettings.Utility.Helpers.Testing
                         IsDead = false
                     });
 
+                    data.SaveVersion = EnemySpawnSaveData.CurrentSaveVersion;
                     Assert(XmlFileStore.Save(tempPath, data), "Save should succeed");
                     EnemySpawnSaveData loaded = XmlFileStore.Load<EnemySpawnSaveData>(tempPath);
                     Assert(loaded != null, "Loaded data should not be null");

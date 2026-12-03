@@ -48,9 +48,12 @@ namespace OutwardGameSettings.Patches
                 return;
 
             OutwardGameSettings.LogMessage($"Patch_Character_OnReceiveHit player is in lobby");
-            int learnSkillDice = UnityEngine.Random.Range(1, 101);
+            float learnSkillChance = UnityEngine.Mathf.Clamp(SkillsExpertiseConfigs.ChanceToLearnSkillOnKill.Value, 0f, 100f);
+            if (learnSkillChance <= 0f)
+                return;
 
-            if (SkillsExpertiseConfigs.ChanceToLearnSkillOnKill.Value < learnSkillDice)
+            float learnSkillRoll = UnityEngine.Random.Range(0f, 100f);
+            if (learnSkillRoll >= learnSkillChance)
                 return;
             OutwardGameSettings.LogMessage($"Patch_Character_OnReceiveHit dice passed");
 

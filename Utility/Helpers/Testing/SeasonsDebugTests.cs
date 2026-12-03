@@ -103,6 +103,16 @@ namespace OutwardGameSettings.Utility.Helpers.Testing
                 Assert(SeasonsManager.GetSeasonIndexByName(string.Empty) == -1, "Empty season name should return -1");
             }, ref passed, ref failed);
 
+            RunTest("Synthetic season area keys for Caldera/NewSirocco are stable and distinct", () =>
+            {
+                int calderaKey = SeasonsManager.Debug_GetSeasonAreaKeyForArea(AreaManager.AreaEnum.Caldera);
+                int siroccoKey = SeasonsManager.Debug_GetSeasonAreaKeyForArea(AreaManager.AreaEnum.NewSirocco);
+                Assert(calderaKey < -1, "Caldera synthetic key should be negative");
+                Assert(siroccoKey < -1, "NewSirocco synthetic key should be negative");
+                Assert(calderaKey != siroccoKey, "Caldera and NewSirocco synthetic keys must differ");
+                Assert(calderaKey == SeasonsManager.Debug_GetSeasonAreaKeyForArea(AreaManager.AreaEnum.Caldera), "Caldera key should be stable");
+            }, ref passed, ref failed);
+
             OutwardGameSettings.LogMessage($"[SeasonsDebugTests] Passed: {passed}, Failed: {failed}");
             if (failed > 0)
                 throw new Exception($"SeasonsDebugTests failed: {failed}");

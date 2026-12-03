@@ -11,7 +11,7 @@ namespace OutwardGameSettings.BepInEx.Configs
     public static class SkillsExpertiseConfigs
     {
         public static ConfigEntry<bool> CanLearnSkillsOnKill;
-        public static ConfigEntry<int> ChanceToLearnSkillOnKill;
+        public static ConfigEntry<float> ChanceToLearnSkillOnKill;
         public static ConfigEntry<bool> IfAllWeaponSkillsKnownLearnRandom;
 
         public static void Init(BaseUnityPlugin plugin)
@@ -24,14 +24,14 @@ namespace OutwardGameSettings.BepInEx.Configs
             );
 
             var skillLearnDescription = new ConfigDescription(
-                "What is success chance(%) of learning new weapon skills on enemy kill?",
-                new AcceptableValueRange<int>(0, 100)
+                "Success chance (%) of learning a new weapon skill on enemy kill. Supports decimals, for example 0.5 for 0.5%.",
+                new AcceptableValueRange<float>(0f, 100f)
             );
 
             ChanceToLearnSkillOnKill = plugin.Config.Bind(
                 "Character Skills",
                 "LearnSkillOnKillChance",
-                2,
+                2f,
                 skillLearnDescription
             );
 

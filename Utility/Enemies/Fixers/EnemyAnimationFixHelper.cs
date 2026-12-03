@@ -62,6 +62,7 @@ namespace OutwardGameSettings.Utility.Enemies.Fixers
                     character.ForceCancel(true, true);
 
                 RefreshEquipmentVisualState(character);
+                EnemyEquipmentVisualRefresher.Refresh(character);
                 SetSpawnAnimDone(character, true);
             }
             catch (Exception ex)

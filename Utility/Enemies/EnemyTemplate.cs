@@ -167,6 +167,8 @@ namespace OutwardGameSettings.Utility.Enemies
             }
 
             EnsureTemplateVisuals();
+            ApplyWeaponDropPolicy();
+            ApplyDropTables();
 
             Template.LootableOnDeath = true;
             Template.DropPouchContents = true;
@@ -179,7 +181,6 @@ namespace OutwardGameSettings.Utility.Enemies
                 // and add duplicate AICSkillAvailable/AIEUseSkill pairs to the AI combat state.
                 if (restoreSpawn)
                 {
-                    TemplateEquipmentReconciler.EquipMissing(spawningChar, Template);
                     OnCharacterSpawned(spawningChar, true);
                     return;
                 }
@@ -312,6 +313,43 @@ namespace OutwardGameSettings.Utility.Enemies
                 Template.HealthRegen = DefaultHealthRegen;
         }
 
+        protected virtual void ApplyWeaponDropPolicy()
+        {
+            if (Template == null)
+                return;
+
+            try
+            {
+                int weaponId = Template.Weapon_ID ?? 0;
+                int partyGoldWorth = 0;
+                try { partyGoldWorth = global::OutwardGameSettings.Utility.Helpers.CharacterHelpers.GetLobbiesSilverWorth(); } catch { partyGoldWorth = 0; }
+
+                global::OutwardGameSettings.Utility.Enemies.Loot.Models.WeaponDropContext context =
+                    new global::OutwardGameSettings.Utility.Enemies.Loot.Models.WeaponDropContext
+                    {
+                        Faction = Template.Faction ?? Character.Factions.NONE,
+                        WeaponItemId = weaponId,
+                        DefaultWeaponItemId = null,
+                        IsRandomizedWeapon = false,
+                        PartyGoldWorth = partyGoldWorth
+                    };
+
+                Template.DropWeapons = global::OutwardGameSettings.Utility.Enemies.Loot.Policies.WeaponDropPolicy.Instance.ShouldDropWeapon(context);
+            }
+            catch (System.Exception ex)
+            {
+                LogService.LogException(ex, "EnemyTemplate@ApplyWeaponDropPolicy");
+            }
+        }
+
+        /// <summary>
+        /// Applies faction/custom drop tables for the spawned template. Called for both normal
+        /// and restored spawns before the character is spawned so SideLoader can generate them.
+        /// </summary>
+        protected virtual void ApplyDropTables()
+        {
+        }
+
         protected virtual bool UsesTroglodyteVisuals => false;
 
         public virtual void ApplyCharacterVisuals()
@@ -377,20 +415,39 @@ namespace OutwardGameSettings.Utility.Enemies
             var snapshot = EquipmentTemplateSnapshot.Capture(Template);
             try
             {
-                for (int i = 0; i < record.EquippedItems.Count; i++)
-                {
-                    EnemySpawnEquipmentEntry entry = record.EquippedItems[i];
-                    if (entry == null || entry.ItemId <= 0)
-                        continue;
+                // Canonicalize saved entries before touching SL_Character fields. This collapses
+                // duplicate two-handed hand entries and drops an off-hand slot that the weapon owns.
+                Dictionary<EquipmentSlot.EquipmentSlotIDs, int> desired =
+                    EquipmentRestoreMapBuilder.Build(record.EquippedItems);
 
-                    ApplyRestoreEquipmentSlot(entry.SlotId, entry.ItemId);
-                }
+                foreach (KeyValuePair<EquipmentSlot.EquipmentSlotIDs, int> pair in desired)
+                    ApplyRestoreEquipmentSlot(pair.Key, pair.Value);
+
+                ReconcileTemplateHands();
             }
             catch (Exception ex)
             {
-                LogService.LogException(ex, "ApplyRestoreEquipment failed; restoring template snapshot");
+                LogService.LogException(ex, "EnemyTemplate@ApplyRestoreEquipment failed; restoring template snapshot");
                 snapshot.Restore(Template);
             }
+        }
+
+        /// <summary>
+        /// SideLoader equips Weapon_ID before Shield_ID. A two-handed Weapon_ID already occupies
+        /// the off-hand, so a stale Shield_ID would equip the same weapon twice or leak a shield.
+        /// </summary>
+        private void ReconcileTemplateHands()
+        {
+            if (Template == null)
+                return;
+
+            int? weaponId = Template.Weapon_ID;
+            if (!weaponId.HasValue || weaponId.Value <= 0)
+                return;
+
+            global::Equipment weaponPrefab = EquipmentPrefabLookup.GetEquipment(weaponId.Value);
+            if (weaponPrefab != null && weaponPrefab.TwoHanded)
+                Template.Shield_ID = null;
         }
 
         /// <summary>Equipment restoration gate (DIP, OCP).</summary>
@@ -421,17 +478,15 @@ namespace OutwardGameSettings.Utility.Enemies
             DefensiveStatsApplier.Apply(Template, profile);
         }
 
-        protected virtual void ApplyRestoreEquipmentSlot(int slotId, int itemId)
+        protected virtual void ApplyRestoreEquipmentSlot(EquipmentSlot.EquipmentSlotIDs slot, int itemId)
         {
             if (Template == null)
                 return;
 
-            EquipmentSlot.EquipmentSlotIDs slot = (EquipmentSlot.EquipmentSlotIDs)slotId;
-
             // Reconcile saved entry against the template original. Keep the original on rejection
             // so Weapon_ID / armor / model are never stripped or destroyed.
             int? templateItemId = TemplateSlotItemId(slot);
-            int? reconciled = EquipmentReconciler.ReconcileSlot(slotId, templateItemId, itemId);
+            int? reconciled = EquipmentReconciler.ReconcileSlot((int)slot, templateItemId, itemId);
             if (!reconciled.HasValue)
             {
 #if DEBUG

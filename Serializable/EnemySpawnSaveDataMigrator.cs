@@ -12,9 +12,9 @@ namespace OutwardGameSettings.Serializable
 
             int version = data.SaveVersion;
 
-            // No legacy versions are supported; treat missing/0 as current.
+            // Unversioned documents are the original pre-schema format.
             if (version <= 0)
-                version = EnemySpawnSaveData.CurrentSaveVersion;
+                version = 1;
 
             if (version > EnemySpawnSaveData.CurrentSaveVersion)
             {
@@ -23,6 +23,9 @@ namespace OutwardGameSettings.Serializable
                     $"EnemySpawnSaveData document '{sourceDescription}' has SaveVersion {version} " +
                     $"which is newer than supported {EnemySpawnSaveData.CurrentSaveVersion}.");
             }
+
+            if (version < EnemySpawnSaveDataMigrationV2.Version)
+                EnemySpawnSaveDataMigrationV2.Apply(data);
 
             data.SaveVersion = EnemySpawnSaveData.CurrentSaveVersion;
             data.Records ??= new List<EnemySpawnRecord>();

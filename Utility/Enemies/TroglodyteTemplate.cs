@@ -153,7 +153,6 @@ namespace OutwardGameSettings.Utility.Enemies
 
                 AssignSkills(type);
                 ApplyTroglodyteWeaponDropPolicy(typeData, type);
-                ApplyTroglodyteDropTable(type);
 
                 SpawnOrReset(characterUid);
             }
@@ -190,7 +189,6 @@ namespace OutwardGameSettings.Utility.Enemies
 
                 AssignSkills(type);
                 ApplyTroglodyteWeaponDropPolicy(typeData, type);
-                ApplyTroglodyteDropTable(type);
 
                 SpawnOrReset(characterUid);
 
@@ -207,6 +205,11 @@ namespace OutwardGameSettings.Utility.Enemies
             // item's own EquipSlot, but the template field must still be the matching one.
             if (typeData.ArmorId.HasValue && typeData.ArmorId.Value > 0)
                 Template.Helmet_ID = typeData.ArmorId.Value;
+        }
+
+        protected override void ApplyWeaponDropPolicy()
+        {
+            // Troglodyte weapon drop policy is applied in SpawnTrogOfType with trog-specific context.
         }
 
         private void ApplyTroglodyteWeaponDropPolicy(TroglodyteTypeData typeData, TroglodyteTypes type)
@@ -235,6 +238,24 @@ namespace OutwardGameSettings.Utility.Enemies
             };
 
             Template.DropWeapons = WeaponDropPolicy.Instance.ShouldDropWeapon(context);
+        }
+
+        protected override void ApplyDropTables()
+        {
+            try
+            {
+                if (Template == null)
+                    return;
+
+                // PrepareRestoreSpawn (restore) and SpawnTrogOfType (normal) resolve and store the
+                // type before this hook runs. Use it directly so restore doesn't lose record-based
+                // inference by re-resolving without the record.
+                ApplyTroglodyteDropTable(_troglodyteType);
+            }
+            catch (Exception ex)
+            {
+                OutwardGameSettings.LogMessage($"TroglodyteTemplate@ApplyDropTables: {ex.Message}");
+            }
         }
 
         private void ApplyTroglodyteDropTable(TroglodyteTypes type)
@@ -349,8 +370,7 @@ namespace OutwardGameSettings.Utility.Enemies
             base.PrepareRestoreSpawn(record);
             try
             {
-                if (record != null && TryResolveTroglodyteType(record.SpawnName, out TroglodyteTypes resolvedType))
-                    _troglodyteType = resolvedType;
+                _troglodyteType = ResolveTroglodyteType(null, record);
             }
             catch (Exception ex)
             {
@@ -362,7 +382,7 @@ namespace OutwardGameSettings.Utility.Enemies
         {
             try
             {
-                ApplyModelVisibility(character);
+                RefreshTroglodyteTypeAndModel(character);
                 if (EnemyWaveManager.Instance != null)
                     EnemyWaveManager.Instance.StartCoroutine(ApplyModelVisibilityDelayed(character));
             }
@@ -374,43 +394,34 @@ namespace OutwardGameSettings.Utility.Enemies
 
         private System.Collections.IEnumerator ApplyModelVisibilityDelayed(Character character)
         {
-            for (int i = 0; i < 20; i++)
+            for (int i = 0; i < 24; i++)
             {
                 yield return new UnityEngine.WaitForSeconds(0.25f);
                 if (character == null)
                     yield break;
-                ApplyModelVisibility(character);
+                RefreshTroglodyteTypeAndModel(character);
             }
         }
 
-        private void ApplyModelVisibility(Character character)
+        private void RefreshTroglodyteTypeAndModel(Character character)
         {
+            _troglodyteType = ResolveTroglodyteType(character, null);
             TroglodyteModelVisibilityPolicy.Apply(character, _troglodyteType);
         }
 
-        private static bool TryResolveTroglodyteType(string spawnName, out TroglodyteTypes type)
+        private TroglodyteTypes ResolveTroglodyteType(Character character, EnemySpawnRecord record)
         {
-            type = TroglodyteTypes.Simple;
-            if (string.IsNullOrEmpty(spawnName))
-                return false;
-
             try
             {
-                foreach (TroglodyteTypes candidate in Enum.GetValues(typeof(TroglodyteTypes)))
-                {
-                    if (spawnName.IndexOf(candidate.ToString(), StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        type = candidate;
-                        return true;
-                    }
-                }
+                if (TroglodyteTypeResolver.TryResolve(character, record, record?.SpawnName ?? Template?.Name, out TroglodyteTypes resolved))
+                    return resolved;
             }
             catch (Exception ex)
             {
-                OutwardGameSettings.LogMessage($"TroglodyteTemplate@TryResolveTroglodyteType: {ex.Message}");
+                OutwardGameSettings.LogMessage($"TroglodyteTemplate@ResolveTroglodyteType: {ex.Message}");
             }
 
-            return false;
+            return _troglodyteType;
         }
     }
 }
