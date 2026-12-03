@@ -26,7 +26,7 @@ namespace OutwardGameSettings
         // Choose a NAME for your project, generally the same as your Assembly Name.
         public const string NAME = "Outward Game Settings";
         // Increment the VERSION when you release a new version of your mod.
-        public const string VERSION = "1.1.2";
+        public const string VERSION = "1.2.0";
 
         public static string prefix = "[GymMed-Game-Settings]";
 
@@ -52,28 +52,7 @@ namespace OutwardGameSettings
             EnemyAmbushesConfigs.Init(this);
             EnemyWarsConfigs.Init(this);
             EnemySpawnsConfigs.Init(this);
-            EnemyLootConfigs.Init(this);
             SeasonsConfigs.Init(this);
-
-#if DEBUG
-            try
-            {
-                Utility.Helpers.Testing.SeasonsDebugTests.Run();
-            }
-            catch (Exception ex)
-            {
-                LogMessage($"SeasonsDebugTests failed: {ex.Message}");
-            }
-
-            try
-            {
-                Utility.Helpers.Testing.EnemySpawnPersistenceDebugTests.Run();
-            }
-            catch (Exception ex)
-            {
-                LogMessage($"EnemySpawnPersistenceDebugTests failed: {ex.Message}");
-            }
-#endif
 
             SeasonsManager.Instance.Init();
 
@@ -138,17 +117,7 @@ namespace OutwardGameSettings
 
         public static void LogMessage(string message)
         {
-            Log?.LogMessage($"{OutwardGameSettings.prefix} {message}");
-        }
-
-        public static void LogWarning(string message)
-        {
-            Log?.LogWarning($"{OutwardGameSettings.prefix} {message}");
-        }
-
-        public static void LogError(string message)
-        {
-            Log?.LogError($"{OutwardGameSettings.prefix} {message}");
+            Log.LogMessage($"{OutwardGameSettings.prefix} {message}");
         }
 
         [HarmonyPatch(typeof(ResourcesPrefabManager), nameof(ResourcesPrefabManager.Load))]
@@ -164,7 +133,6 @@ namespace OutwardGameSettings
                     EnchantmentsHelper.FixFilterRecipe();
                     EnemyEquipmentManager.Instance.Init();
                     EnemyWaveManager.Instance.Init();
-                    EnemyPowerScalingManager.Instance.Init();
                 }
                 catch(Exception ex)
                 {
