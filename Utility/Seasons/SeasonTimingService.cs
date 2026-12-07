@@ -13,9 +13,12 @@ namespace OutwardGameSettings.Utility.Seasons
     /// </summary>
     public static class SeasonTimingService
     {
+        private static readonly Vector2 DefaultSeasonDuration = new Vector2(72f, 120f);
+        private const float MinSeasonDurationHours = 1f;
+
         public static bool HasValidWindow(Vector2 nextSeasonTime)
         {
-            return nextSeasonTime.y != 0f;
+            return nextSeasonTime.y > nextSeasonTime.x;
         }
 
         public static bool HasValidWindow(EnvironmentConditions env)
@@ -159,18 +162,49 @@ namespace OutwardGameSettings.Utility.Seasons
 
         private static Vector2 BuildWindow(EnvironmentConditions env)
         {
-            Season current = env.CurrentSeason;
-            float min = current != null ? current.NextSeason.x : 0f;
-            float max = current != null ? current.NextSeason.y : 0f;
-            if (max < min)
-                max = min;
+            Season current = env?.CurrentSeason;
+            GetDurationRange(current, out float min, out float max);
 
             float start = EnvironmentConditions.GameTimeF;
             float duration = UnityEngine.Random.Range(min, max);
-            if (duration < 0f)
-                duration = 0f;
+            if (float.IsNaN(duration) || float.IsInfinity(duration) || duration < MinSeasonDurationHours)
+                duration = Mathf.Max(MinSeasonDurationHours, min);
 
             return new Vector2(start, start + duration);
+        }
+
+        public static void GetDurationRange(Season season, out float min, out float max)
+        {
+            min = DefaultSeasonDuration.x;
+            max = DefaultSeasonDuration.y;
+
+            Vector2 source = season != null ? season.NextSeason : DefaultSeasonDuration;
+            float sourceMin = source.x;
+            float sourceMax = source.y;
+
+            if (float.IsNaN(sourceMin) || float.IsInfinity(sourceMin) || sourceMin <= 0f)
+                sourceMin = DefaultSeasonDuration.x;
+            if (float.IsNaN(sourceMax) || float.IsInfinity(sourceMax) || sourceMax <= 0f)
+                sourceMax = DefaultSeasonDuration.y;
+            if (sourceMax < sourceMin)
+                sourceMax = sourceMin;
+            if (sourceMax < MinSeasonDurationHours)
+            {
+                sourceMin = DefaultSeasonDuration.x;
+                sourceMax = DefaultSeasonDuration.y;
+            }
+
+#if DEBUG
+            bool usedFallback = season == null || season.NextSeason.x != sourceMin || season.NextSeason.y != sourceMax;
+            if (usedFallback && season != null)
+            {
+                OutwardGameSettings.LogMessage(
+                    $"SeasonTimingService@GetDurationRange fallback season='{season.name}' source=({season.NextSeason.x},{season.NextSeason.y}) used=({sourceMin},{sourceMax})");
+            }
+#endif
+
+            min = Mathf.Max(MinSeasonDurationHours, sourceMin);
+            max = Mathf.Max(min, sourceMax);
         }
 
         private static int GetNextSeasonIndex(EnvironmentConditions env)

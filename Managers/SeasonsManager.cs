@@ -235,15 +235,152 @@ namespace OutwardGameSettings.Managers
             bool addedSeasons = false;
             foreach (SeasonRuleEntry entry in rule.Entries)
             {
-                if (TryAddSeason(out _, entry.IsEnabled, entry.IsSafe, entry.Season))
+                if (TryAddSeason(out _, entry.IsEnabled, entry.IsSafe, entry.Season, entry.InsertIndex))
                     addedSeasons = true;
             }
+
+            if (!Instance.HasPendingSeasonRestore)
+                NormalizeManagedSeasonOrder(EnvironmentConditions.Instance, currentAreaEnum);
 
             Instance.RestoreSeasonStateForCurrentArea();
             return addedSeasons;
         }
 
-        public static bool TryAddSeason(out BasicSeason retrievedSeason, bool configValue = true, bool isSafe = false, CustomSeasons season = CustomSeasons.FoggySpirits)
+        private static void NormalizeManagedSeasonOrder(EnvironmentConditions env, AreaManager.AreaEnum currentAreaEnum)
+        {
+            try
+            {
+                if (env?.Seasons == null || env.Seasons.Count < 2)
+                    return;
+                if (!SeasonAreaRules.TryGetRule(currentAreaEnum, out SeasonAreaRule rule))
+                    return;
+
+                var seasons = env.Seasons;
+                Season current = null;
+                int currentId = env.CurrentSeasonIndex;
+                if (currentId >= 0 && currentId < seasons.Count)
+                    current = seasons[currentId];
+
+                List<Season> vanillaOrOther = new List<Season>();
+                List<Season> custom = new List<Season>();
+                for (int i = 0; i < seasons.Count; i++)
+                {
+                    Season s = seasons[i];
+                    if (s == null)
+                        continue;
+                    string customName = GetCustomSeasonName(s);
+                    if (string.IsNullOrEmpty(customName))
+                        vanillaOrOther.Add(s);
+                    else
+                        custom.Add(s);
+                }
+
+                if (custom.Count == 0)
+                    return;
+
+                // Desired default order: non-custom seasons first (preserve relative order), then custom seasons in rule order.
+                List<Season> desired = new List<Season>();
+                desired.AddRange(vanillaOrOther);
+
+                HashSet<string> addedCustomNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (SeasonRuleEntry entry in rule.Entries)
+                {
+                    if (!entry.IsEnabled)
+                        continue;
+                    if (!CustomSeasonsHelper.SeasonsNames.TryGetValue(entry.Season, out string customName))
+                        continue;
+                    Season customSeason = FindSeasonByName(seasons, customName);
+                    if (customSeason != null && addedCustomNames.Add(customName))
+                        desired.Add(customSeason);
+                }
+                // Any remaining custom seasons not in rule list keep relative order at end.
+                for (int i = 0; i < custom.Count; i++)
+                {
+                    string name = GetCustomSeasonName(custom[i]);
+                    if (!string.IsNullOrEmpty(name) && addedCustomNames.Add(name))
+                        desired.Add(custom[i]);
+                }
+
+                if (desired.Count != seasons.Count)
+                    return; // ambiguous (null slots/unknowns) - don't risk it
+
+                bool same = true;
+                for (int i = 0; i < desired.Count; i++)
+                {
+                    if (!ReferenceEquals(seasons[i], desired[i]))
+                    {
+                        same = false;
+                        break;
+                    }
+                }
+                if (same)
+                    return;
+
+                seasons.Clear();
+                seasons.AddRange(desired);
+
+                if (current != null)
+                {
+                    int newIndex = IndexOfReference(seasons, current);
+                    if (newIndex >= 0)
+                        env.CurrentSeasonIndex = newIndex;
+                }
+
+                int key = GetSeasonAreaKey(env);
+                if (key != -1 && Instance._areaStates.TryGetValue(key, out SeasonAreaState state) && state != null && state.HasCapturedState)
+                {
+                    if (!string.IsNullOrEmpty(state.CustomSeasonName))
+                    {
+                        int idx = GetSeasonIndexByName(state.CustomSeasonName);
+                        if (idx >= 0)
+                            state.SeasonIndex = idx;
+                    }
+                    else if (state.SeasonIndex >= 0 && state.SeasonIndex < desired.Count)
+                    {
+                        // Old index pointed to a season object that moved; best-effort remap by current object is already done.
+                        // Leave name-less vanilla index as current env index after remap.
+                        state.SeasonIndex = env.CurrentSeasonIndex;
+                    }
+                }
+#if DEBUG
+                OutwardGameSettings.LogMessage($"SeasonsManager@NormalizeManagedSeasonOrder normalized area={currentAreaEnum} count={seasons.Count} currentIndex={env.CurrentSeasonIndex}");
+#endif
+            }
+            catch (Exception ex)
+            {
+                OutwardGameSettings.LogMessage($"SeasonsManager@NormalizeManagedSeasonOrder failed: {ex.Message}");
+#if DEBUG
+                OutwardGameSettings.LogMessage(ex.ToString());
+#endif
+            }
+        }
+
+        private static Season FindSeasonByName(List<Season> seasons, string name)
+        {
+            if (seasons == null || string.IsNullOrEmpty(name))
+                return null;
+            for (int i = 0; i < seasons.Count; i++)
+            {
+                Season s = seasons[i];
+                if (s != null && s.name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                    return s;
+            }
+            return null;
+        }
+
+        private static int IndexOfReference(List<Season> seasons, Season season)
+        {
+            if (seasons == null || season == null)
+                return -1;
+            for (int i = 0; i < seasons.Count; i++)
+            {
+                if (ReferenceEquals(seasons[i], season))
+                    return i;
+            }
+            return -1;
+        }
+
+        public static bool TryAddSeason(out BasicSeason retrievedSeason, bool configValue = true, bool isSafe = false, CustomSeasons season = CustomSeasons.FoggySpirits, int? insertIndex = null)
         {
             retrievedSeason = null;
 
@@ -298,19 +435,19 @@ namespace OutwardGameSettings.Managers
                 return false;
             }
 
-            int reusableIndex = GetReusableNullSeasonSlotIndex();
-            if (reusableIndex >= 0)
+            int targetIndex = ResolveSeasonInsertIndex(insertIndex);
+            if (targetIndex >= 0 && targetIndex < EnvironmentConditions.Instance.Seasons.Count)
             {
-                EnvironmentConditions.Instance.Seasons[reusableIndex] = seasonToAdd;
+                EnvironmentConditions.Instance.Seasons[targetIndex] = seasonToAdd;
 #if DEBUG
-                OutwardGameSettings.LogMessage($"SeasonsManager@TryAddSeason reused null slot index={reusableIndex} season='{canonicalName}' isSafe={isSafe}.");
+                OutwardGameSettings.LogMessage($"SeasonsManager@TryAddSeason placed season='{canonicalName}' index={targetIndex} isSafe={isSafe} (requested={insertIndex?.ToString() ?? "append"}).");
 #endif
             }
             else
             {
                 EnvironmentConditions.Instance.Seasons.Add(seasonToAdd);
 #if DEBUG
-                OutwardGameSettings.LogMessage($"SeasonsManager@TryAddSeason added season='{canonicalName}' index={EnvironmentConditions.Instance.Seasons.Count - 1} isSafe={isSafe}.");
+                OutwardGameSettings.LogMessage($"SeasonsManager@TryAddSeason appended season='{canonicalName}' index={EnvironmentConditions.Instance.Seasons.Count - 1} isSafe={isSafe} (requested={insertIndex?.ToString() ?? "append"}).");
 #endif
             }
 
@@ -961,18 +1098,28 @@ namespace OutwardGameSettings.Managers
             return false;
         }
 
-        private static int GetReusableNullSeasonSlotIndex()
+        private static int ResolveSeasonInsertIndex(int? requestedIndex)
         {
             EnvironmentConditions env = EnvironmentConditions.Instance;
             if (env?.Seasons == null)
                 return -1;
 
-            for (int i = 0; i < env.Seasons.Count; i++)
-            {
-                if (env.Seasons[i] == null)
-                    return i;
-            }
+            // Default: append to end. Never fill leading/middle null slots implicitly,
+            // because that can place custom seasons before vanilla seasons.
+            if (!requestedIndex.HasValue)
+                return -1;
 
+            int index = requestedIndex.Value;
+            if (index < 0 || index >= env.Seasons.Count)
+                return -1;
+
+            // Safe replacement of an explicit null slot only.
+            if (env.Seasons[index] == null)
+                return index;
+
+#if DEBUG
+            OutwardGameSettings.LogMessage($"SeasonsManager@ResolveSeasonInsertIndex requested index {index} is occupied; falling back to append.");
+#endif
             return -1;
         }
 

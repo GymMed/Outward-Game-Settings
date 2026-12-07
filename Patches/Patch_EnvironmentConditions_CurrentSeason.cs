@@ -29,7 +29,7 @@ namespace OutwardGameSettings.Patches
 #endif
                     SeasonsManager.Instance.MarkPendingRestore(id);
 
-                    int availableSeasonId = GetNotNullSeasonID(__instance);
+                    int availableSeasonId = GetNextNonNullSeasonID(__instance, Mathf.Max(0, id));
                     if (availableSeasonId < 0)
                         availableSeasonId = 0;
 
@@ -41,7 +41,7 @@ namespace OutwardGameSettings.Patches
                 var season = seasons[id];
                 if (season == null)
                 {
-                    int availableSeasonId = GetNotNullSeasonID(__instance);
+                    int availableSeasonId = GetNextNonNullSeasonID(__instance, id);
                     if (availableSeasonId < 0)
                         availableSeasonId = 0;
 
@@ -63,26 +63,25 @@ namespace OutwardGameSettings.Patches
             }
         }
 
-        private static int GetNotNullSeasonID(EnvironmentConditions env)
+        private static int GetNextNonNullSeasonID(EnvironmentConditions env, int startIndex)
         {
             try
             {
-                if (env?.Seasons == null)
+                if (env?.Seasons == null || env.Seasons.Count == 0)
                     return -1;
 
                 int totalSeasons = env.Seasons.Count;
-                for (int currentSeason = 0; currentSeason < totalSeasons; currentSeason++)
+                int start = Mathf.Clamp(startIndex, 0, totalSeasons - 1);
+                for (int offset = 0; offset < totalSeasons; offset++)
                 {
-                    if (env.Seasons[currentSeason] != null)
-                    {
-                        return currentSeason;
-                    }
+                    int index = (start + offset) % totalSeasons;
+                    if (env.Seasons[index] != null)
+                        return index;
                 }
             }
             catch (Exception ex)
             {
-                // never swallow; report
-                LogService.LogException(ex, "current season probe failed");
+                LogService.LogException(ex, "Patch_EnvironmentConditions_CurrentSeason@GetNextNonNullSeasonID");
             }
 
             return -1;
