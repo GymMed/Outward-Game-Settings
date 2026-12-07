@@ -1,16 +1,12 @@
 using HarmonyLib;
 using OutwardGameSettings.Managers;
 using System;
-using System.Reflection;
 
 namespace OutwardGameSettings.Patches
 {
     [HarmonyPatch(typeof(WorldSave), nameof(WorldSave.ApplySeasonData))]
     public class Patch_WorldSave_ApplySeasonData
     {
-        private static readonly FieldInfo FirstSeasonUpdateField =
-            AccessTools.Field(typeof(EnvironmentConditions), "m_firstSeasonUpdate");
-
         static void Prefix(WorldSave __instance)
         {
             try
@@ -45,10 +41,7 @@ namespace OutwardGameSettings.Patches
                     return;
 
                 SeasonsManager.Instance.EnsureCustomSeasonsReady();
-
-                // Prevent vanilla first-update logic from re-rolling restored season timing.
-                if (FirstSeasonUpdateField != null)
-                    FirstSeasonUpdateField.SetValue(env, false);
+                SeasonsManager.Instance.EnsureSeasonTimingReady(env);
 
                 SeasonsManager.Instance.CaptureCurrentSeasonState();
                 SeasonsManager.Instance.SaveCurrentSeasonState();

@@ -1,5 +1,6 @@
 using HarmonyLib;
 using OutwardGameSettings.Managers;
+using OutwardGameSettings.Utility.Seasons;
 using System;
 
 namespace OutwardGameSettings.Patches
@@ -18,6 +19,18 @@ namespace OutwardGameSettings.Patches
                 {
                     SeasonsManager.Instance.EnsureCustomSeasonsReady();
                     if (SeasonsManager.Instance.TryApplyPendingRestore())
+                        return false;
+                }
+
+                // Self-heal broken/missing windows (e.g. 0,0 from interrupted load/restore).
+                // Do not skip when a valid window exists: vanilla StartSeasonTime is used for
+                // normal season rollover and must be allowed to set a fresh window.
+                if (__instance != null && !SeasonTimingService.HasValidWindow(__instance)
+                    && SeasonsManager.Instance.IsCurrentAreaManaged(__instance))
+                {
+                    SeasonsManager.Instance.EnsureCustomSeasonsReady();
+                    SeasonsManager.Instance.EnsureSeasonTimingReady(__instance);
+                    if (SeasonTimingService.HasValidWindow(__instance))
                         return false;
                 }
 

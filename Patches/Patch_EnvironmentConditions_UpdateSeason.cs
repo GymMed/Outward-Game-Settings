@@ -24,5 +24,23 @@ namespace OutwardGameSettings.Patches
 #endif
             }
         }
+
+        static void Postfix(EnvironmentConditions __instance)
+        {
+            try
+            {
+                if (__instance == null)
+                    return;
+
+                SeasonsManager.Instance.EnsureSeasonRollover(__instance);
+            }
+            catch (Exception ex)
+            {
+                OutwardGameSettings.LogMessage($"Patch_EnvironmentConditions_UpdateSeason@Postfix failed: {ex.Message}");
+#if DEBUG
+                OutwardGameSettings.LogMessage(ex.ToString());
+#endif
+            }
+        }
     }
 }
