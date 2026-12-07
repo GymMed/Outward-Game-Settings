@@ -1,6 +1,9 @@
 using OutwardGameSettings.Managers;
 using OutwardGameSettings.Serializable;
 using OutwardGameSettings.Utility.Enemies.Data;
+using OutwardGameSettings.Utility.Enemies.Loot;
+using OutwardGameSettings.Utility.Enemies.Loot.Catalogs;
+using OutwardGameSettings.Utility.Enemies.Loot.Interfaces;
 using OutwardGameSettings.Utility.Enemies.Visuals;
 using OutwardGameSettings.Utility.Enemies.Restore.Policies;
 using OutwardGameSettings.Utility.Enums;
@@ -272,5 +275,23 @@ namespace OutwardGameSettings.Utility.Enemies
             => slot == EquipmentSlot.EquipmentSlotIDs.Helmet
                 || slot == EquipmentSlot.EquipmentSlotIDs.Chest
                 || slot == EquipmentSlot.EquipmentSlotIDs.Foot;
+
+        protected override void ApplyDropTables()
+        {
+            try
+            {
+                if (Template == null)
+                    return;
+
+                // Bandit Lieutenant main loot (DT_BanditMelee_Chersonese_Med).
+                // IncludeEnemyDropTables / ExcludeSilverFromDropTables are enforced by EnemyDropTableService/Applier.
+                if (BanditDropTableCatalog.TryGet(out IEnemyDropTableDefinition definition))
+                    EnemyDropTableService.Apply(Template, definition);
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, "BanditTemplate@ApplyDropTables");
+            }
+        }
     }
 }

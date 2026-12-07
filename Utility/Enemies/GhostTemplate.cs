@@ -1,5 +1,9 @@
 using OutwardGameSettings.Managers;
 using OutwardGameSettings.Utility.Enemies.Defense.Stats;
+using OutwardGameSettings.Utility.Enemies.Loot;
+using OutwardGameSettings.Utility.Enemies.Loot.Catalogs;
+using OutwardGameSettings.Utility.Enemies.Loot.Interfaces;
+using OutwardGameSettings.Utility.Logging;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -60,6 +64,26 @@ namespace OutwardGameSettings.Utility.Enemies
             // Ghosts should not drop their originally hardcoded weapons.
             if (Template != null)
                 Template.DropWeapons = false;
+        }
+
+        protected override void ApplyDropTables()
+        {
+            try
+            {
+                if (Template == null)
+                    return;
+
+                // Pick exactly one ghost loot table (G1 purple OR G2 red-no-eyes OR G3 red-no-eyes). Never multiple.
+                IEnemyDropTableDefinition definition = GhostDropTableCatalog.GetRandom();
+                if (definition == null)
+                    return;
+
+                EnemyDropTableService.Apply(Template, definition);
+            }
+            catch (Exception ex)
+            {
+                LogService.LogException(ex, "GhostTemplate@ApplyDropTables");
+            }
         }
     }
 }
