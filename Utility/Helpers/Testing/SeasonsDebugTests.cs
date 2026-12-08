@@ -1,7 +1,7 @@
 #if DEBUG
 using OutwardGameSettings.BepInEx.Configs;
 using OutwardGameSettings.Managers;
-using OutwardGameSettings.Utility.Enums;
+using OutwardGameSettings.Utility.Seasons.Custom;
 using OutwardGameSettings.Utility.Helpers;
 using OutwardGameSettings.Utility.Seasons;
 using System;
@@ -35,7 +35,7 @@ namespace OutwardGameSettings.Utility.Helpers.Testing
             RunTest("Emercar Great War uses Great War config", () =>
             {
                 SeasonAreaRule rule = GetRule(AreaManager.AreaEnum.Emercar);
-                SeasonRuleEntry entry = FindEntry(rule, CustomSeasons.GreatWar, false);
+                SeasonRuleEntry entry = FindEntry(rule, CustomSeasonRegistry.GreatWar, false);
                 Assert(entry != null, "Emercar Great War entry missing");
                 Assert(entry.Config() == SeasonsConfigs.AddGreatWarToEnmerkarForest,
                     "Emercar Great War should use AddGreatWarToEnmerkarForest");
@@ -43,8 +43,8 @@ namespace OutwardGameSettings.Utility.Helpers.Testing
 
             RunTest("NewSirocco/Caldera Great War use Great War config", () =>
             {
-                SeasonRuleEntry sirocco = FindEntry(GetRule(AreaManager.AreaEnum.NewSirocco), CustomSeasons.GreatWar, true);
-                SeasonRuleEntry caldera = FindEntry(GetRule(AreaManager.AreaEnum.Caldera), CustomSeasons.GreatWar, false);
+                SeasonRuleEntry sirocco = FindEntry(GetRule(AreaManager.AreaEnum.NewSirocco), CustomSeasonRegistry.GreatWar, true);
+                SeasonRuleEntry caldera = FindEntry(GetRule(AreaManager.AreaEnum.Caldera), CustomSeasonRegistry.GreatWar, false);
                 Assert(sirocco.Config() == SeasonsConfigs.AddGreatWarToCaldera,
                     "NewSirocco Great War should use AddGreatWarToCaldera");
                 Assert(caldera.Config() == SeasonsConfigs.AddGreatWarToCaldera,
@@ -72,11 +72,11 @@ namespace OutwardGameSettings.Utility.Helpers.Testing
                 Assert(!state.HasCapturedState, "HasCapturedState should be false");
             }, ref passed, ref failed);
 
-            RunTest("Custom season names map to expected enums", () =>
+            RunTest("Custom season names map to expected definitions", () =>
             {
-                Assert(CustomSeasonsHelper.SeasonsNames[CustomSeasons.Winter] == "GameSettings_Winter_Season", "Winter name mismatch");
-                Assert(CustomSeasonsHelper.SeasonsNames[CustomSeasons.FoggySpirits] == "GameSettings_Foggy_Spirits_Season", "FoggySpirits name mismatch");
-                Assert(CustomSeasonsHelper.SeasonsNames[CustomSeasons.GreatWar] == "GameSettings_Great_War_Season", "GreatWar name mismatch");
+                Assert(CustomSeasonRegistry.Winter.Name == "GameSettings_Winter_Season", "Winter name mismatch");
+                Assert(CustomSeasonRegistry.FoggySpirits.Name == "GameSettings_Foggy_Spirits_Season", "FoggySpirits name mismatch");
+                Assert(CustomSeasonRegistry.GreatWar.Name == "GameSettings_Great_War_Season", "GreatWar name mismatch");
             }, ref passed, ref failed);
 
             RunTest("Town and city areas include Great War safe rule", () =>
@@ -84,7 +84,7 @@ namespace OutwardGameSettings.Utility.Helpers.Testing
                 foreach (AreaManager.AreaEnum area in AreasHelper.Towns)
                 {
                     SeasonAreaRule rule = GetRule(area);
-                    SeasonRuleEntry entry = FindEntry(rule, CustomSeasons.GreatWar, true);
+                    SeasonRuleEntry entry = FindEntry(rule, CustomSeasonRegistry.GreatWar, true);
                     Assert(entry != null, $"Missing Great War safe rule for town/city {area}");
                 }
             }, ref passed, ref failed);
@@ -131,7 +131,7 @@ namespace OutwardGameSettings.Utility.Helpers.Testing
             return rule;
         }
 
-        private static SeasonRuleEntry FindEntry(SeasonAreaRule rule, CustomSeasons season, bool isSafe)
+        private static SeasonRuleEntry FindEntry(SeasonAreaRule rule, CustomSeasonDefinition season, bool isSafe)
         {
             foreach (SeasonRuleEntry entry in rule.Entries)
             {

@@ -1,5 +1,5 @@
 using OutwardGameSettings.BepInEx.Configs;
-using OutwardGameSettings.Utility.Enums;
+using OutwardGameSettings.Utility.Seasons.Custom;
 using System.Collections.Generic;
 
 namespace OutwardGameSettings.Utility.Seasons
@@ -35,104 +35,104 @@ namespace OutwardGameSettings.Utility.Seasons
                     AreaManager.AreaEnum.CierzoVillage,
                     new SeasonAreaRule(AreaManager.AreaEnum.CierzoVillage, new[]
                     {
-                        new SeasonRuleEntry(CustomSeasons.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToChersonese, true),
-                        new SeasonRuleEntry(CustomSeasons.GreatWar, () => SeasonsConfigs.AddGreatWarToChersonese, true),
+                        new SeasonRuleEntry(CustomSeasonRegistry.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToChersonese, true),
+                        new SeasonRuleEntry(CustomSeasonRegistry.GreatWar, () => SeasonsConfigs.AddGreatWarToChersonese, true),
                     })
                 },
                 {
                     AreaManager.AreaEnum.CierzoOutside,
                     new SeasonAreaRule(AreaManager.AreaEnum.CierzoOutside, new[]
                     {
-                        new SeasonRuleEntry(CustomSeasons.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToChersonese),
-                        new SeasonRuleEntry(CustomSeasons.GreatWar, () => SeasonsConfigs.AddGreatWarToChersonese),
+                        new SeasonRuleEntry(CustomSeasonRegistry.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToChersonese),
+                        new SeasonRuleEntry(CustomSeasonRegistry.GreatWar, () => SeasonsConfigs.AddGreatWarToChersonese),
                     })
                 },
                 {
                     AreaManager.AreaEnum.Monsoon,
                     new SeasonAreaRule(AreaManager.AreaEnum.Monsoon, new[]
                     {
-                        new SeasonRuleEntry(CustomSeasons.Winter, () => SeasonsConfigs.AddWinterToHallowedMarsh, true),
-                        new SeasonRuleEntry(CustomSeasons.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToHallowedMarsh, true),
-                        new SeasonRuleEntry(CustomSeasons.GreatWar, () => SeasonsConfigs.AddGreatWarToHallowedMarsh, true),
+                        new SeasonRuleEntry(CustomSeasonRegistry.Winter, () => SeasonsConfigs.AddWinterToHallowedMarsh, true),
+                        new SeasonRuleEntry(CustomSeasonRegistry.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToHallowedMarsh, true),
+                        new SeasonRuleEntry(CustomSeasonRegistry.GreatWar, () => SeasonsConfigs.AddGreatWarToHallowedMarsh, true),
                     })
                 },
                 {
                     AreaManager.AreaEnum.HallowedMarsh,
                     new SeasonAreaRule(AreaManager.AreaEnum.HallowedMarsh, new[]
                     {
-                        new SeasonRuleEntry(CustomSeasons.Winter, () => SeasonsConfigs.AddWinterToHallowedMarsh),
-                        new SeasonRuleEntry(CustomSeasons.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToHallowedMarsh),
-                        new SeasonRuleEntry(CustomSeasons.GreatWar, () => SeasonsConfigs.AddGreatWarToHallowedMarsh),
+                        new SeasonRuleEntry(CustomSeasonRegistry.Winter, () => SeasonsConfigs.AddWinterToHallowedMarsh),
+                        new SeasonRuleEntry(CustomSeasonRegistry.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToHallowedMarsh),
+                        new SeasonRuleEntry(CustomSeasonRegistry.GreatWar, () => SeasonsConfigs.AddGreatWarToHallowedMarsh),
                     })
                 },
                 {
                     AreaManager.AreaEnum.Berg,
                     new SeasonAreaRule(AreaManager.AreaEnum.Berg, new[]
                     {
-                        new SeasonRuleEntry(CustomSeasons.Winter, () => SeasonsConfigs.AddWinterToEnmerkarForest, true),
-                        new SeasonRuleEntry(CustomSeasons.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToEnmerkarForest, true),
-                        new SeasonRuleEntry(CustomSeasons.GreatWar, () => SeasonsConfigs.AddGreatWarToEnmerkarForest, true),
+                        new SeasonRuleEntry(CustomSeasonRegistry.Winter, () => SeasonsConfigs.AddWinterToEnmerkarForest, true),
+                        new SeasonRuleEntry(CustomSeasonRegistry.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToEnmerkarForest, true),
+                        new SeasonRuleEntry(CustomSeasonRegistry.GreatWar, () => SeasonsConfigs.AddGreatWarToEnmerkarForest, true),
                     })
                 },
                 {
                     AreaManager.AreaEnum.Emercar,
                     new SeasonAreaRule(AreaManager.AreaEnum.Emercar, new[]
                     {
-                        new SeasonRuleEntry(CustomSeasons.Winter, () => SeasonsConfigs.AddWinterToEnmerkarForest),
-                        new SeasonRuleEntry(CustomSeasons.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToEnmerkarForest),
-                        new SeasonRuleEntry(CustomSeasons.GreatWar, () => SeasonsConfigs.AddGreatWarToEnmerkarForest),
+                        new SeasonRuleEntry(CustomSeasonRegistry.Winter, () => SeasonsConfigs.AddWinterToEnmerkarForest),
+                        new SeasonRuleEntry(CustomSeasonRegistry.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToEnmerkarForest),
+                        new SeasonRuleEntry(CustomSeasonRegistry.GreatWar, () => SeasonsConfigs.AddGreatWarToEnmerkarForest),
                     })
                 },
                 {
                     AreaManager.AreaEnum.Levant,
                     new SeasonAreaRule(AreaManager.AreaEnum.Levant, new[]
                     {
-                        new SeasonRuleEntry(CustomSeasons.Winter, () => SeasonsConfigs.AddWinterToAbrassar, true),
-                        new SeasonRuleEntry(CustomSeasons.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToAbrassar, true),
-                        new SeasonRuleEntry(CustomSeasons.GreatWar, () => SeasonsConfigs.AddGreatWarToAbrassar, true),
+                        new SeasonRuleEntry(CustomSeasonRegistry.Winter, () => SeasonsConfigs.AddWinterToAbrassar, true),
+                        new SeasonRuleEntry(CustomSeasonRegistry.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToAbrassar, true),
+                        new SeasonRuleEntry(CustomSeasonRegistry.GreatWar, () => SeasonsConfigs.AddGreatWarToAbrassar, true),
                     })
                 },
                 {
                     AreaManager.AreaEnum.Abrassar,
                     new SeasonAreaRule(AreaManager.AreaEnum.Abrassar, new[]
                     {
-                        new SeasonRuleEntry(CustomSeasons.Winter, () => SeasonsConfigs.AddWinterToAbrassar),
-                        new SeasonRuleEntry(CustomSeasons.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToAbrassar),
-                        new SeasonRuleEntry(CustomSeasons.GreatWar, () => SeasonsConfigs.AddGreatWarToAbrassar),
+                        new SeasonRuleEntry(CustomSeasonRegistry.Winter, () => SeasonsConfigs.AddWinterToAbrassar),
+                        new SeasonRuleEntry(CustomSeasonRegistry.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToAbrassar),
+                        new SeasonRuleEntry(CustomSeasonRegistry.GreatWar, () => SeasonsConfigs.AddGreatWarToAbrassar),
                     })
                 },
                 {
                     AreaManager.AreaEnum.Harmattan,
                     new SeasonAreaRule(AreaManager.AreaEnum.Harmattan, new[]
                     {
-                        new SeasonRuleEntry(CustomSeasons.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToAntiquePlateau, true),
-                        new SeasonRuleEntry(CustomSeasons.GreatWar, () => SeasonsConfigs.AddGreatWarToAntiquePlateau, true),
+                        new SeasonRuleEntry(CustomSeasonRegistry.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToAntiquePlateau, true),
+                        new SeasonRuleEntry(CustomSeasonRegistry.GreatWar, () => SeasonsConfigs.AddGreatWarToAntiquePlateau, true),
                     })
                 },
                 {
                     AreaManager.AreaEnum.AntiqueField,
                     new SeasonAreaRule(AreaManager.AreaEnum.AntiqueField, new[]
                     {
-                        new SeasonRuleEntry(CustomSeasons.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToAntiquePlateau),
-                        new SeasonRuleEntry(CustomSeasons.GreatWar, () => SeasonsConfigs.AddGreatWarToAntiquePlateau),
+                        new SeasonRuleEntry(CustomSeasonRegistry.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToAntiquePlateau),
+                        new SeasonRuleEntry(CustomSeasonRegistry.GreatWar, () => SeasonsConfigs.AddGreatWarToAntiquePlateau),
                     })
                 },
                 {
                     AreaManager.AreaEnum.NewSirocco,
                     new SeasonAreaRule(AreaManager.AreaEnum.NewSirocco, new[]
                     {
-                        new SeasonRuleEntry(CustomSeasons.Winter, () => SeasonsConfigs.AddWinterToCaldera, true),
-                        new SeasonRuleEntry(CustomSeasons.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToCaldera, true),
-                        new SeasonRuleEntry(CustomSeasons.GreatWar, () => SeasonsConfigs.AddGreatWarToCaldera, true),
+                        new SeasonRuleEntry(CustomSeasonRegistry.Winter, () => SeasonsConfigs.AddWinterToCaldera, true),
+                        new SeasonRuleEntry(CustomSeasonRegistry.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToCaldera, true),
+                        new SeasonRuleEntry(CustomSeasonRegistry.GreatWar, () => SeasonsConfigs.AddGreatWarToCaldera, true),
                     })
                 },
                 {
                     AreaManager.AreaEnum.Caldera,
                     new SeasonAreaRule(AreaManager.AreaEnum.Caldera, new[]
                     {
-                        new SeasonRuleEntry(CustomSeasons.Winter, () => SeasonsConfigs.AddWinterToCaldera),
-                        new SeasonRuleEntry(CustomSeasons.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToCaldera),
-                        new SeasonRuleEntry(CustomSeasons.GreatWar, () => SeasonsConfigs.AddGreatWarToCaldera),
+                        new SeasonRuleEntry(CustomSeasonRegistry.Winter, () => SeasonsConfigs.AddWinterToCaldera),
+                        new SeasonRuleEntry(CustomSeasonRegistry.FoggySpirits, () => SeasonsConfigs.AddFoggySpiritsToCaldera),
+                        new SeasonRuleEntry(CustomSeasonRegistry.GreatWar, () => SeasonsConfigs.AddGreatWarToCaldera),
                     })
                 },
             };

@@ -1,30 +1,28 @@
-﻿using OutwardGameSettings.Managers;
-using OutwardGameSettings.Utility.Enums;
+using OutwardGameSettings.Managers;
+using OutwardGameSettings.Utility.Seasons.Custom;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using UnityEngine;
 
 namespace OutwardGameSettings.Utility.Seasons
 {
     public class BasicSeason
     {
-        Season season;
-        CustomSeasons customSeason;
-        bool isSafe = false;
-        public Action OnHour { get; set; } = null;
+        private Season _season;
+        private CustomSeasonDefinition _definition;
+        private bool _isSafe;
 
-        public BasicSeason(Season season, CustomSeasons customSeason)
+        public Action OnHour { get; set; }
+
+        public BasicSeason(Season season, CustomSeasonDefinition definition)
         {
-            this.Season = season;
-            this.CustomSeason = customSeason;
+            _season = season;
+            _definition = definition;
         }
 
-        public Season Season { get => season; set => season = value; }
-        public CustomSeasons CustomSeason { get => customSeason; set => customSeason = value; }
-        public bool IsSafe { get => isSafe; set => isSafe = value; }
+        public Season Season { get => _season; set => _season = value; }
+        public CustomSeasonDefinition Definition { get => _definition; set => _definition = value; }
+        public string CustomSeasonName => _definition?.Name;
+        public bool IsSafe { get => _isSafe; set => _isSafe = value; }
 
         public void init()
         {
@@ -34,7 +32,7 @@ namespace OutwardGameSettings.Utility.Seasons
                 Season.transform.SetParent(EnvironmentConditions.Instance.Seasons[0].transform.parent);
             else
             {
-                var go = new GameObject("Seasons");
+                GameObject go = new GameObject("Seasons");
                 go.transform.SetParent(EnvironmentConditions.Instance.transform);
                 Season.transform.SetParent(go.transform);
             }

@@ -10,6 +10,12 @@ namespace OutwardGameSettings.BepInEx.Configs
 {
     public static class SeasonsConfigs
     {
+        public static ConfigEntry<float> WinterMinDurationHours;
+        public static ConfigEntry<float> WinterMaxDurationHours;
+        public static ConfigEntry<float> FoggySpiritsMinDurationHours;
+        public static ConfigEntry<float> FoggySpiritsMaxDurationHours;
+        public static ConfigEntry<float> GreatWarMinDurationHours;
+        public static ConfigEntry<float> GreatWarMaxDurationHours;
         public static ConfigEntry<bool> AddWinterToEnmerkarForest;
         public static ConfigEntry<bool> AddWinterToCaldera;
         public static ConfigEntry<bool> AddWinterToHallowedMarsh;
@@ -31,9 +37,52 @@ namespace OutwardGameSettings.BepInEx.Configs
 
         public static void Init(BaseUnityPlugin plugin)
         {
+            SeasonDurationConfigsInit(plugin);
             WinterConfigsInit(plugin);
             FoggySpiritsConfigsInit(plugin);
             GreatWarConfigsInit(plugin);
+        }
+
+        public static void SeasonDurationConfigsInit(BaseUnityPlugin plugin)
+        {
+            WinterMinDurationHours = plugin.Config.Bind(
+                "Season Durations",
+                "WinterMinDurationHours",
+                360f,
+                "Minimum duration (in game hours) for the Winter custom season. Default: 360."
+            );
+            WinterMaxDurationHours = plugin.Config.Bind(
+                "Season Durations",
+                "WinterMaxDurationHours",
+                480f,
+                "Maximum duration (in game hours) for the Winter custom season. Default: 480."
+            );
+
+            FoggySpiritsMinDurationHours = plugin.Config.Bind(
+                "Season Durations",
+                "FoggySpiritsMinDurationHours",
+                240f,
+                "Minimum duration (in game hours) for the Foggy Spirits custom season. Default: 240."
+            );
+            FoggySpiritsMaxDurationHours = plugin.Config.Bind(
+                "Season Durations",
+                "FoggySpiritsMaxDurationHours",
+                360f,
+                "Maximum duration (in game hours) for the Foggy Spirits custom season. Default: 360."
+            );
+
+            GreatWarMinDurationHours = plugin.Config.Bind(
+                "Season Durations",
+                "GreatWarMinDurationHours",
+                72f,
+                "Minimum duration (in game hours) for the Great War custom season. Default: 72."
+            );
+            GreatWarMaxDurationHours = plugin.Config.Bind(
+                "Season Durations",
+                "GreatWarMaxDurationHours",
+                120f,
+                "Maximum duration (in game hours) for the Great War custom season. Default: 120."
+            );
         }
 
         public static void GreatWarConfigsInit(BaseUnityPlugin plugin)

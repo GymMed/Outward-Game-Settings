@@ -4,6 +4,7 @@ using OutwardGameSettings.Utility.Enums;
 using OutwardGameSettings.Utility.Helpers;
 using OutwardGameSettings.Utility.Logging;
 using OutwardGameSettings.Utility.Seasons;
+using OutwardGameSettings.Utility.Seasons.Custom;
 using SideLoader;
 using System;
 using System.Collections.Generic;
@@ -18,6 +19,7 @@ namespace OutwardGameSettings.Managers
         // Canonical persistence key is vanilla EnvironmentConditions.SeasonAreaID.
         // NextSeasonTime (x/y game time) drives season progression/lerp; SeasonLerp is derived at runtime.
         private readonly Dictionary<int, SeasonAreaState> _areaStates = new Dictionary<int, SeasonAreaState>();
+        private static Action _activeSeasonHourHandler;
         private string _loadedSeasonSaveCharacterUid;
         private bool _gameplayResumedHooked;
         private static readonly FieldInfo FirstSeasonUpdateField =
@@ -152,10 +154,10 @@ namespace OutwardGameSettings.Managers
                 if (!entry.IsEnabled)
                     continue;
 
-                if (!CustomSeasonsHelper.SeasonsNames.TryGetValue(entry.Season, out string seasonName))
+                if (entry.Season == null || string.IsNullOrEmpty(entry.Season.Name))
                     return false;
 
-                if (GetSeasonIndexByName(seasonName) < 0)
+                if (GetSeasonIndexByName(entry.Season.Name) < 0)
                     return false;
             }
 
@@ -188,13 +190,10 @@ namespace OutwardGameSettings.Managers
             if (currentSeason == null)
                 return;
 
-            foreach (KeyValuePair<CustomSeasons, string> season in CustomSeasonsHelper.SeasonsNames)
+            foreach (CustomSeasonDefinition definition in CustomSeasonRegistry.All)
             {
-                if (!currentSeason.name.Equals(season.Value, StringComparison.OrdinalIgnoreCase))
+                if (!currentSeason.name.Equals(definition.Name, StringComparison.OrdinalIgnoreCase))
                     continue;
-
-                if (!CustomSeasonsHelper.Seasons.TryGetValue(season.Key, out BasicSeason basicSeason))
-                    return;
 
                 TOD_Time time = TOD_Sky.Instance?.TODTime;
                 if (time == null)
@@ -205,12 +204,40 @@ namespace OutwardGameSettings.Managers
                     return;
                 }
 
-                CustomSeasonsHelper.RemovePreviousSeasonEffects();
+                RemovePreviousSeasonEffects();
+                BasicSeason basicSeason = definition.CreateBasicSeason();
+                basicSeason.Season = currentSeason;
                 if (basicSeason.OnHour != null)
-                    time.OnHour += basicSeason.OnHour;
+                {
+                    _activeSeasonHourHandler = basicSeason.OnHour;
+                    time.OnHour += _activeSeasonHourHandler;
+                }
+
+                // Smooth weather transitions when entering a custom season.
+                if (EnemyWaveManager.Instance != null)
+                {
+                    EnemyWaveManager.Instance.StartCoroutine(SeasonWeatherTransitionService.ShiftFogTo(currentSeason.FogDensity));
+                    if (currentSeason.SnowEnabled)
+                        EnemyWaveManager.Instance.StartCoroutine(SeasonWeatherTransitionService.ShiftSnowQuantityTo(EnvironmentConditions.Instance?.MinMaxSnowQuantity.x ?? 2.5f));
+                    else
+                        EnemyWaveManager.Instance.StartCoroutine(SeasonWeatherTransitionService.ShiftSnowQuantityTo(0f));
+                }
 
                 HasAddedSeasonEffects = true;
                 return;
+            }
+        }
+
+        public static void RemovePreviousSeasonEffects()
+        {
+            TOD_Time time = TOD_Sky.Instance?.TODTime;
+            if (time == null)
+                return;
+
+            if (_activeSeasonHourHandler != null)
+            {
+                time.OnHour -= _activeSeasonHourHandler;
+                _activeSeasonHourHandler = null;
             }
         }
 
@@ -285,10 +312,9 @@ namespace OutwardGameSettings.Managers
                 HashSet<string> addedCustomNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (SeasonRuleEntry entry in rule.Entries)
                 {
-                    if (!entry.IsEnabled)
+                    if (!entry.IsEnabled || entry.Season == null || string.IsNullOrEmpty(entry.Season.Name))
                         continue;
-                    if (!CustomSeasonsHelper.SeasonsNames.TryGetValue(entry.Season, out string customName))
-                        continue;
+                    string customName = entry.Season.Name;
                     Season customSeason = FindSeasonByName(seasons, customName);
                     if (customSeason != null && addedCustomNames.Add(customName))
                         desired.Add(customSeason);
@@ -380,53 +406,41 @@ namespace OutwardGameSettings.Managers
             return -1;
         }
 
-        public static bool TryAddSeason(out BasicSeason retrievedSeason, bool configValue = true, bool isSafe = false, CustomSeasons season = CustomSeasons.FoggySpirits, int? insertIndex = null)
+        public static bool TryAddSeason(out BasicSeason retrievedSeason, bool configValue = true, bool isSafe = false, CustomSeasonDefinition definition = null, int? insertIndex = null)
         {
             retrievedSeason = null;
 
-            if (!configValue || EnvironmentConditions.Instance == null)
+            if (!configValue || EnvironmentConditions.Instance == null || definition == null)
                 return false;
 
-            if (!CustomSeasonsHelper.SeasonsNames.TryGetValue(season, out string canonicalName))
-                return false;
-
+            string canonicalName = definition.Name;
             int existingIndex = GetSeasonIndexByName(canonicalName);
             if (existingIndex >= 0)
             {
                 Season existingSeason = EnvironmentConditions.Instance.Seasons[existingIndex];
                 if (existingSeason != null)
-                    retrievedSeason = ResolveBasicSeasonForExisting(season, existingSeason, isSafe);
+                    retrievedSeason = ResolveBasicSeasonForExisting(definition, existingSeason, isSafe);
                 return false;
             }
 
-            Season seasonToAdd;
-            if (isSafe)
-            {
-                Season safeSeason = CustomSeasonsHelper.GetSafeSeason(season);
-                if (safeSeason == null)
-                    return false;
-
-                seasonToAdd = safeSeason;
-                retrievedSeason = new BasicSeason(safeSeason, season) { IsSafe = true };
-            }
-            else if (CustomSeasonsHelper.Seasons.TryGetValue(season, out retrievedSeason))
-            {
-                seasonToAdd = retrievedSeason?.Season;
-            }
-            else
-            {
-                return false;
-            }
-
-            if (seasonToAdd == null)
+            BasicSeason built = definition.CreateBasicSeason();
+            if (built?.Season == null)
             {
 #if DEBUG
-                OutwardGameSettings.LogMessage($"SeasonsManager@TryAddSeason Retrieved null season for {season}.");
+                OutwardGameSettings.LogMessage($"SeasonsManager@TryAddSeason Retrieved null season for {definition.Id}.");
 #endif
                 return false;
             }
 
-            // Defensive name-based dedupe before appending to protect saved season indices.
+            if (isSafe)
+            {
+                MakeSeasonSafe(built.Season);
+                built.IsSafe = true;
+            }
+
+            Season seasonToAdd = built.Season;
+            retrievedSeason = built;
+
             if (GetSeasonIndexByName(canonicalName) >= 0)
             {
 #if DEBUG
@@ -460,17 +474,25 @@ namespace OutwardGameSettings.Managers
             return true;
         }
 
-        private static BasicSeason ResolveBasicSeasonForExisting(CustomSeasons season, Season existingSeason, bool isSafe)
+        private static BasicSeason ResolveBasicSeasonForExisting(CustomSeasonDefinition definition, Season existingSeason, bool isSafe)
         {
-            if (CustomSeasonsHelper.Seasons.TryGetValue(season, out BasicSeason cached) && cached != null)
-            {
-                if (!isSafe)
-                    return cached;
+            BasicSeason basicSeason = definition.CreateBasicSeason();
+            basicSeason.Season = existingSeason;
+            basicSeason.IsSafe = isSafe;
+            if (isSafe)
+                MakeSeasonSafe(existingSeason);
+            return basicSeason;
+        }
 
-                return new BasicSeason(existingSeason, season) { IsSafe = true, OnHour = cached.OnHour };
-            }
+        private static void MakeSeasonSafe(Season originalSeason)
+        {
+            if (originalSeason == null)
+                return;
 
-            return new BasicSeason(existingSeason, season) { IsSafe = isSafe };
+            originalSeason.MaxNightTemperature = TemperatureSteps.Neutral;
+            originalSeason.MinNightTemperature = TemperatureSteps.Neutral;
+            originalSeason.MaxDayTemperature = TemperatureSteps.Neutral;
+            originalSeason.MinDayTemperature = TemperatureSteps.Neutral;
         }
 
         public void CaptureCurrentSeasonState()
@@ -901,10 +923,10 @@ namespace OutwardGameSettings.Managers
             if (season == null)
                 return null;
 
-            foreach (KeyValuePair<CustomSeasons, string> pair in CustomSeasonsHelper.SeasonsNames)
+            foreach (CustomSeasonDefinition definition in CustomSeasonRegistry.All)
             {
-                if (season.name.Equals(pair.Value, StringComparison.OrdinalIgnoreCase))
-                    return pair.Value;
+                if (season.name.Equals(definition.Name, StringComparison.OrdinalIgnoreCase))
+                    return definition.Name;
             }
 
             return null;
