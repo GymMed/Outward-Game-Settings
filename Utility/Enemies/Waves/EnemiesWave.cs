@@ -63,6 +63,11 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
         public List<EnemyTemplate> Enemies { get => enemies; set => enemies = value; }
         public List<GlobalAudioManager.Sounds> AmbushSounds { get => ambushSounds; set => ambushSounds = value; }
         public EnemiesWaveTypes WaveType { get; set; }
+        public virtual string WaveId => WaveType.ToString();
+
+        public virtual bool CanSpawnRandomly => true;
+
+        public virtual float SelectionWeight => 1f;
 
         public virtual IEnumerator StartWave(bool shouldNotify = true, bool isWar = false)
         {

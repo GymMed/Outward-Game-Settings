@@ -37,6 +37,11 @@ namespace OutwardGameSettings.Serializable
         // Restore metadata. Missing in old saves -> defaults.
         public string AIType;
 
+        // Custom SL_Character wave metadata (optional).
+        public string CustomWaveId;
+        public string CustomDefId;
+        public string SourceTemplateUid;
+
         /// <summary>Defensive stats assigned to this enemy; restored via shared applier.</summary>
         public EnemyDefensiveStats DefensiveStats = new EnemyDefensiveStats();
 

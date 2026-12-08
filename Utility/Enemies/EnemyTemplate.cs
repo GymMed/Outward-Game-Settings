@@ -1,3 +1,4 @@
+using OutwardGameSettings.BepInEx.Configs;
 using OutwardGameSettings.Managers;
 using OutwardGameSettings.Serializable;
 using OutwardGameSettings.Utility.Enemies.AI;
@@ -115,7 +116,7 @@ namespace OutwardGameSettings.Utility.Enemies
             SpawnOrReset(record.SpawnedCharacterUID, true);
         }
 
-        public void SpawnOrReset(string characterUid = null, bool isRestoreSpawn = false)
+        public virtual void SpawnOrReset(string characterUid = null, bool isRestoreSpawn = false)
         {
             IsRestoreSpawn = isRestoreSpawn;
             if (Template == null)
@@ -393,8 +394,26 @@ namespace OutwardGameSettings.Utility.Enemies
 
         public virtual void ApplyRandomCharacterScale()
         {
-            float randomScale = UnityEngine.Random.Range(0.6f, 1.4f);
+            if (Template == null)
+                return;
 
+            if (!(EnemiesConfigs.HasScalingEnemies?.Value ?? true))
+                return;
+
+            float min = EnemiesConfigs.MinimumScaleEnemy?.Value ?? 0.6f;
+            float max = EnemiesConfigs.MaximumScaleEnemy?.Value ?? 1.4f;
+
+            if (min > max)
+            {
+                float temp = min;
+                min = max;
+                max = temp;
+            }
+
+            min = Mathf.Max(0.1f, min);
+            max = Mathf.Max(min, max);
+
+            float randomScale = UnityEngine.Random.Range(min, max);
             Template.Scale = new Vector3(randomScale, randomScale, randomScale);
         }
 

@@ -21,12 +21,14 @@ namespace OutwardGameSettings
     [BepInPlugin(GUID, NAME, VERSION)]
     public class OutwardGameSettings : BaseUnityPlugin
     {
+        public static OutwardGameSettings Instance;
+        public global::OutwardGameSettings.Utility.Enemies.CustomWaves.Services.CustomWaveCatalog CustomWaveCatalog { get; private set; }
         // Choose a GUID for your project. Change "myname" and "mymod".
         public const string GUID = "gymmed.outward_game_settings";
         // Choose a NAME for your project, generally the same as your Assembly Name.
         public const string NAME = "Outward Game Settings";
         // Increment the VERSION when you release a new version of your mod.
-        public const string VERSION = "1.2.1";
+        public const string VERSION = "1.3.0";
 
         public static string prefix = "[GymMed-Game-Settings]";
 
@@ -40,6 +42,7 @@ namespace OutwardGameSettings
 
         internal void Awake()
         {
+            Instance = this;
             Log = this.Logger;
             Log.LogMessage($"Hello world from {NAME} {VERSION}!");
 
@@ -52,6 +55,9 @@ namespace OutwardGameSettings
             EnemyAmbushesConfigs.Init(this);
             EnemyWarsConfigs.Init(this);
             EnemySpawnsConfigs.Init(this);
+            EnemyLootConfigs.Init(this);
+            EnemyWaveWeightsConfigs.Init(this);
+            CustomWaveCharactersConfigs.Init(this);
             SeasonsConfigs.Init(this);
 
             SeasonsManager.Instance.Init();
@@ -132,6 +138,11 @@ namespace OutwardGameSettings
                 {
                     EnchantmentsHelper.FixFilterRecipe();
                     EnemyEquipmentManager.Instance.Init();
+                    if (OutwardGameSettings.Instance != null)
+                    {
+                        OutwardGameSettings.Instance.CustomWaveCatalog = new global::OutwardGameSettings.Utility.Enemies.CustomWaves.Services.CustomWaveCatalog();
+                        OutwardGameSettings.Instance.CustomWaveCatalog.Reload();
+                    }
                     EnemyWaveManager.Instance.Init();
                 }
                 catch(Exception ex)

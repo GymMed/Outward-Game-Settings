@@ -144,9 +144,16 @@ namespace OutwardGameSettings.Managers
 
                 record.SpawnedCharacterUID = characterUid;
                 _sceneByUid[characterUid] = sceneName;
-                record.WaveType = wave.WaveType.ToString();
+                record.WaveType = wave.WaveId;
                 record.AIType = enemy.AIType.ToString();
                 record.SpawnName = enemy.Name ?? wave.EnemyNamePrefix ?? character.Name;
+
+                if (enemy is global::OutwardGameSettings.Utility.Enemies.CustomWaves.Runtime.SlCharacterEnemyTemplate customEnemy)
+                {
+                    record.CustomWaveId = customEnemy.SourceWaveDefinition?.Id;
+                    record.CustomDefId = customEnemy.SourceCharacterDefinition?.Id;
+                    record.SourceTemplateUid = customEnemy.SourceTemplateUid;
+                }
                 record.PosX = position.x;
                 record.PosY = position.y;
                 record.PosZ = position.z;
@@ -1240,7 +1247,7 @@ namespace OutwardGameSettings.Managers
             _loadedSceneNames.Add(sceneName);
         }
 
-        private static bool TryResolveWave(string waveTypeName, out EnemiesWave wave)
+        private bool TryResolveWave(string waveTypeName, out EnemiesWave wave)
         {
             wave = null;
             if (string.IsNullOrEmpty(waveTypeName))
@@ -1248,6 +1255,15 @@ namespace OutwardGameSettings.Managers
 
             try
             {
+                // Custom user-defined wave IDs (CustomWave.<Id>).
+                if (OutwardGameSettings.Instance?.CustomWaveCatalog != null
+                    && OutwardGameSettings.Instance.CustomWaveCatalog.TryGetWave(waveTypeName, out global::OutwardGameSettings.Utility.Enemies.CustomWaves.Runtime.CustomSlCharacterWave customWave)
+                    && customWave != null)
+                {
+                    wave = customWave;
+                    return true;
+                }
+
                 if (!EnemiesWaveTypesHelper.TryNormalizeWaveTypeName(waveTypeName, out string normalizedWaveType))
                     return false;
 

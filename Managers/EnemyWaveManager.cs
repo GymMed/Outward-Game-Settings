@@ -15,6 +15,7 @@ using UnityEngine;
 using OutwardGameSettings.Events;
 using OutwardGameSettings.Utility.Timer.Controllers;
 using OutwardGameSettings.Utility.Enums;
+using OutwardGameSettings.Utility.Waves;
 
 namespace OutwardGameSettings.Managers
 {
@@ -67,9 +68,18 @@ namespace OutwardGameSettings.Managers
             //lastDay = EnvironmentConditions.Instance.m_baseDay;
             //lastHour = (int)EnvironmentConditions.Instance.TimeOfDay;
 
-            foreach(KeyValuePair<EnemiesWaveTypes, EnemiesWave> wave in EnemiesWaveTypesHelper.EnemiesWaves)
+            foreach (KeyValuePair<EnemiesWaveTypes, EnemiesWave> wave in EnemiesWaveTypesHelper.EnemiesWaves)
             {
                 EnemiesWaves.Add(wave.Value);
+            }
+
+            if (OutwardGameSettings.Instance?.CustomWaveCatalog != null)
+            {
+                foreach (var customWave in OutwardGameSettings.Instance.CustomWaveCatalog.Waves)
+                {
+                    if (customWave != null)
+                        EnemiesWaves.Add(customWave);
+                }
             }
 
             SpawnPersistence.Init();
@@ -285,9 +295,14 @@ namespace OutwardGameSettings.Managers
                     return;
                 }
 
-                int randomAmbushType = UnityEngine.Random.Range(0, EnemiesWaves.Count);
+                EnemiesWave selectedWave = WaveSelectionService.PickRandomWave(EnemiesWaves);
+                if (selectedWave == null)
+                {
+                    OutwardGameSettings.LogMessage("EnemyWaveManager@SpawnRandomWave no wave selected.");
+                    return;
+                }
 
-                StartCoroutine(EnemiesWaves[randomAmbushType].StartWave(notifyOnAmbush));
+                StartCoroutine(selectedWave.StartWave(notifyOnAmbush));
             }
             catch(Exception ex)
             {

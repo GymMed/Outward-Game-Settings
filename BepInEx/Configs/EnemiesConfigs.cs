@@ -23,7 +23,7 @@ namespace OutwardGameSettings.BepInEx.Configs
                 "Enemies",
                 "ScaleScenarioEnemiesPower",
                 true,
-                "Adjust enemy gear to match your party’s wealth for fairer early battles."
+                "Adjust scenario enemy gear to match your party wealth (gear/power scaling, not enemy size)."
             );
 
             AllowEnemyScenariosInTowns = plugin.Config.Bind(
@@ -37,21 +37,21 @@ namespace OutwardGameSettings.BepInEx.Configs
                 "Enemies",
                 "HasScalingEnemies",
                 true,
-                "Should default world enemies be scaling with power and size?"
+                "Enable random size scaling for spawned enemies (changes enemy size only, not gear or stats)."
             );
 
             MinimumScaleEnemy = plugin.Config.Bind(
                 "Enemies",
                 "MinimumScaleEnemy",
-                0.5f,
-                "Minimum scaling value."
+                0.6f,
+                "Minimum enemy size multiplier when HasScalingEnemies is enabled (1 = normal size). Default: 0.6."
             );
 
             MaximumScaleEnemy = plugin.Config.Bind(
                 "Enemies",
                 "MaximumScaleEnemy",
-                2.0f,
-                "Maximum scaling value."
+                1.4f,
+                "Maximum enemy size multiplier when HasScalingEnemies is enabled (1 = normal size). Default: 1.4."
             );
         }
     }
