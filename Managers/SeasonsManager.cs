@@ -1,12 +1,15 @@
 using HarmonyLib;
+using OutwardGameSettings.Events;
 using OutwardGameSettings.Serializable;
 using OutwardGameSettings.Utility.Enums;
 using OutwardGameSettings.Utility.Helpers;
 using OutwardGameSettings.Utility.Logging;
 using OutwardGameSettings.Utility.Seasons;
 using OutwardGameSettings.Utility.Seasons.Custom;
+using OutwardGameSettings.Utility.Seasons.Fog;
 using SideLoader;
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
@@ -22,6 +25,9 @@ namespace OutwardGameSettings.Managers
         private static Action _activeSeasonHourHandler;
         private string _loadedSeasonSaveCharacterUid;
         private bool _gameplayResumedHooked;
+        private Coroutine _foggySpiritsFogScheduler;
+        private object _foggySpiritsFogSchedulerToken;
+        private readonly GameClockTickCounter _foggySpiritsFogClock = new GameClockTickCounter();
         private static readonly FieldInfo FirstSeasonUpdateField =
             AccessTools.Field(typeof(EnvironmentConditions), "m_firstSeasonUpdate");
 
@@ -68,6 +74,10 @@ namespace OutwardGameSettings.Managers
             Instance.HasAddedSeasons = false;
             Instance.HasAddedSeasonEffects = false;
             Instance.HasPendingSeasonRestore = false;
+            // Interrupt (do not clear) so fog/snow can resume smoothly from the last displayed value.
+            SeasonWeatherTransitionService.InterruptFogTransition();
+            SeasonWeatherTransitionService.InterruptSnowTransition();
+            StopFoggySpiritsFogScheduler();
             Instance.EnsureCustomSeasonsReady();
         }
 
@@ -117,6 +127,15 @@ namespace OutwardGameSettings.Managers
                     RestoreSeasonStateForCurrentArea();
 
                 EnsureSeasonEffectsSynced();
+
+                // Ensure scheduler is running for Foggy Spirits even when effects were already synced.
+                SeasonIdentityContext fogIdentity = SeasonIdentityResolver.Resolve(env);
+                Season currentSeasonForFog = fogIdentity.EffectiveSeason ?? env.CurrentSeason;
+                if (fogIdentity.IsCustomSeasonNamed(CustomSeasonRegistry.FoggySpirits.Name))
+                {
+                    if (_foggySpiritsFogScheduler == null && currentSeasonForFog != null)
+                        StartFoggySpiritsFogScheduler(currentSeasonForFog);
+                }
 
                 bool ready = HasAddedSeasons;
                 if (ready)
@@ -176,6 +195,7 @@ namespace OutwardGameSettings.Managers
             string customSeasonName = GetCustomSeasonName(currentSeason);
             if (string.IsNullOrEmpty(customSeasonName))
             {
+                StopFoggySpiritsFogScheduler();
                 HasAddedSeasonEffects = true;
                 return;
             }
@@ -216,11 +236,59 @@ namespace OutwardGameSettings.Managers
                 // Smooth weather transitions when entering a custom season.
                 if (EnemyWaveManager.Instance != null)
                 {
-                    EnemyWaveManager.Instance.StartCoroutine(SeasonWeatherTransitionService.ShiftFogTo(currentSeason.FogDensity));
-                    if (currentSeason.SnowEnabled)
-                        EnemyWaveManager.Instance.StartCoroutine(SeasonWeatherTransitionService.ShiftSnowQuantityTo(EnvironmentConditions.Instance?.MinMaxSnowQuantity.x ?? 2.5f));
+                    SeasonIdentityContext seasonIdentity = SeasonIdentityResolver.Resolve(EnvironmentConditions.Instance);
+                    Season effectiveSeason = seasonIdentity.EffectiveSeason ?? currentSeason;
+                    bool isFoggySpirits = seasonIdentity.IsCustomSeasonNamed(CustomSeasonRegistry.FoggySpirits.Name)
+                        || currentSeason.name.Equals(CustomSeasonRegistry.FoggySpirits.Name, StringComparison.OrdinalIgnoreCase);
+
+                    if (isFoggySpirits)
+                    {
+                        // Resume existing fog target smoothly on scene load; scheduler handles buildup steps.
+                        SeasonFogCycleState fogState = FoggySpiritsSeasonDefinition.Instance.GetFogCycleState();
+                        if (fogState.LastTarget >= 0f || fogState.DisplayedDensity >= 0f || fogState.HasActiveTransition)
+                        {
+                            FoggySpiritsSeasonDefinition.Instance.ResumeFogTarget(effectiveSeason, "scene-resume");
+                        }
+                        else
+                        {
+                            SeasonWeatherTransitionService.StartFogTransition(
+                                EnemyWaveManager.Instance,
+                                () => SeasonIdentityResolver.Resolve(EnvironmentConditions.Instance).EffectiveSeason ?? EnvironmentConditions.Instance?.CurrentSeason,
+                                effectiveSeason.FogDensity,
+                                new SeasonWeatherTransitionService.FogTransitionSettings
+                                {
+                                    DurationSeconds = 30f,
+                                    UseSmoothStep = true
+                                });
+                        }
+
+                        StartFoggySpiritsFogScheduler(effectiveSeason);
+                    }
                     else
-                        EnemyWaveManager.Instance.StartCoroutine(SeasonWeatherTransitionService.ShiftSnowQuantityTo(0f));
+                    {
+                        StopFoggySpiritsFogScheduler();
+                        SeasonWeatherTransitionService.StartFogTransition(
+                            EnemyWaveManager.Instance,
+                            () => SeasonIdentityResolver.Resolve(EnvironmentConditions.Instance).EffectiveSeason ?? EnvironmentConditions.Instance?.CurrentSeason,
+                            effectiveSeason.FogDensity,
+                            new SeasonWeatherTransitionService.FogTransitionSettings
+                            {
+                                DurationSeconds = 30f,
+                                UseSmoothStep = true
+                            });
+                    }
+
+                    float targetSnow = effectiveSeason.SnowEnabled
+                        ? (EnvironmentConditions.Instance?.MinMaxSnowQuantity.x ?? 2.5f)
+                        : 0f;
+                    SeasonWeatherTransitionService.StartSnowTransition(
+                        EnemyWaveManager.Instance,
+                        targetSnow,
+                        new SeasonWeatherTransitionService.SnowTransitionSettings
+                        {
+                            DurationSeconds = 30f,
+                            UseSmoothStep = true
+                        });
                 }
 
                 HasAddedSeasonEffects = true;
@@ -707,13 +775,13 @@ namespace OutwardGameSettings.Managers
                 int idx = GetSeasonIndexByName(state.CustomSeasonName);
                 if (idx >= 0)
                 {
-                    env.CurrentSeasonIndex = idx;
+                    SetCurrentSeasonIndexWithEvents(env, idx, "RestoreSeasonStateForCurrentArea.Custom");
                     restored = true;
                 }
             }
             else if (state.SeasonIndex >= 0 && state.SeasonIndex < env.Seasons.Count)
             {
-                env.CurrentSeasonIndex = state.SeasonIndex;
+                SetCurrentSeasonIndexWithEvents(env, state.SeasonIndex, "RestoreSeasonStateForCurrentArea");
                 restored = true;
             }
 
@@ -766,13 +834,13 @@ namespace OutwardGameSettings.Managers
                 int idx = GetSeasonIndexByName(state.CustomSeasonName);
                 if (idx >= 0)
                 {
-                    env.CurrentSeasonIndex = idx;
+                    SetCurrentSeasonIndexWithEvents(env, idx, "TryApplyPendingRestore.Custom");
                     resolvedCustomSeason = true;
                 }
             }
             else if (state.SeasonIndex >= 0 && state.SeasonIndex < env.Seasons.Count)
             {
-                env.CurrentSeasonIndex = state.SeasonIndex;
+                SetCurrentSeasonIndexWithEvents(env, state.SeasonIndex, "TryApplyPendingRestore");
             }
 
             bool appliedTiming = false;
@@ -1105,19 +1173,44 @@ namespace OutwardGameSettings.Managers
 
             if (seasonIndex >= 0 && seasonIndex < env.Seasons.Count)
             {
-                env.CurrentSeasonIndex = seasonIndex;
+                SetCurrentSeasonIndexWithEvents(env, seasonIndex, "ApplySeasonIndex");
                 return true;
             }
 
             int fallback = GetNotNullSeasonID();
             if (fallback >= 0)
             {
-                env.CurrentSeasonIndex = fallback;
+                SetCurrentSeasonIndexWithEvents(env, fallback, "ApplySeasonIndexFallback");
 #if DEBUG
                 OutwardGameSettings.LogMessage($"SeasonsManager@ApplySeasonIndex fallback requested={seasonIndex} applied={fallback} count={env.Seasons.Count}");
 #endif
             }
             return false;
+        }
+
+        private void SetCurrentSeasonIndexWithEvents(EnvironmentConditions env, int newIndex, string reason)
+        {
+            if (env == null)
+                return;
+
+            int previousIndex = env.CurrentSeasonIndex;
+            Season previousSeason = (env.Seasons != null && previousIndex >= 0 && previousIndex < env.Seasons.Count) ? env.Seasons[previousIndex] : null;
+            Season newSeason = (env.Seasons != null && newIndex >= 0 && newIndex < env.Seasons.Count) ? env.Seasons[newIndex] : null;
+            string previousCustom = GetCustomSeasonName(previousSeason);
+            string newCustom = GetCustomSeasonName(newSeason);
+
+            bool customStart = !string.IsNullOrEmpty(newCustom) && (previousIndex != newIndex || !string.Equals(previousCustom, newCustom, StringComparison.OrdinalIgnoreCase));
+            if (customStart)
+            {
+                EventBusPublisher.SendCustomSeasonStartBegin(GetSeasonAreaKey(env), previousIndex, previousSeason?.name, previousCustom, newIndex, newSeason?.name, newCustom, reason);
+            }
+
+            env.CurrentSeasonIndex = newIndex;
+
+            if (customStart)
+            {
+                EventBusPublisher.SendCustomSeasonStartEnd(GetSeasonAreaKey(env), previousIndex, previousSeason?.name, previousCustom, newIndex, newSeason?.name, newCustom, reason);
+            }
         }
 
         private static int ResolveSeasonInsertIndex(int? requestedIndex)
@@ -1248,6 +1341,144 @@ namespace OutwardGameSettings.Managers
             // Caldera fix
             if (season.SnowingEnabled && EnvironmentConditions.Instance != null)
                 EnvironmentConditions.Instance.SnowingQuantity = 0.25f;
+        }
+
+        public void RequestFoggySpiritsFogReapply()
+        {
+            try
+            {
+                SeasonIdentityContext identity = SeasonIdentityResolver.Resolve(EnvironmentConditions.Instance);
+                Season season = identity.EffectiveSeason ?? EnvironmentConditions.Instance?.CurrentSeason;
+                if (season == null)
+                    return;
+                if (!identity.IsCustomSeasonNamed(CustomSeasonRegistry.FoggySpirits.Name))
+                    return;
+
+                FoggySpiritsSeasonDefinition.Instance.ReapplyFogTarget(season, "config");
+            }
+            catch (Exception ex)
+            {
+                OutwardGameSettings.LogMessage($"SeasonsManager@RequestFoggySpiritsFogReapply failed: {ex.Message}");
+#if DEBUG
+                OutwardGameSettings.LogMessage(ex.ToString());
+#endif
+            }
+        }
+
+        private void StartFoggySpiritsFogScheduler(Season season)
+        {
+            StopFoggySpiritsFogScheduler();
+
+            if (EnemyWaveManager.Instance == null || season == null)
+                return;
+
+            _foggySpiritsFogClock.Reset();
+            object token = new object();
+            _foggySpiritsFogSchedulerToken = token;
+            _foggySpiritsFogScheduler = EnemyWaveManager.Instance.StartCoroutine(FoggySpiritsFogSchedulerRoutine(token));
+#if DEBUG
+            OutwardGameSettings.LogMessage("SeasonsManager@StartFoggySpiritsFogScheduler started.");
+#endif
+        }
+
+        private void StopFoggySpiritsFogScheduler()
+        {
+            try
+            {
+                if (EnemyWaveManager.Instance != null && _foggySpiritsFogScheduler != null)
+                    EnemyWaveManager.Instance.StopCoroutine(_foggySpiritsFogScheduler);
+            }
+            catch
+            {
+            }
+            finally
+            {
+                _foggySpiritsFogScheduler = null;
+                _foggySpiritsFogSchedulerToken = null;
+                _foggySpiritsFogClock.Reset();
+            }
+        }
+
+        private IEnumerator FoggySpiritsFogSchedulerRoutine(object token)
+        {
+            while (ReferenceEquals(_foggySpiritsFogSchedulerToken, token))
+            {
+                yield return new WaitForSeconds(1f);
+                ProcessFoggySpiritsFogTick("watchdog");
+            }
+        }
+
+        /// <summary>
+        /// Processes Foggy Spirits fog progression from observed game-clock ticks.
+        /// This is event-driven (TOD hour/minute changes) and also polled by watchdog to catch
+        /// direct debug/cheat time sets and sleep/time jumps.
+        /// </summary>
+        internal void ProcessFoggySpiritsFogTick(string reason)
+        {
+            EnvironmentConditions env = EnvironmentConditions.Instance;
+            SeasonIdentityContext identity = SeasonIdentityResolver.Resolve(env);
+            Season season = identity.EffectiveSeason ?? env?.CurrentSeason;
+            if (env == null || season == null)
+                return;
+
+            if (!identity.IsCustomSeasonNamed(CustomSeasonRegistry.FoggySpirits.Name))
+                return;
+
+            int intervalMinutes = 60;
+            try
+            {
+                intervalMinutes = global::OutwardGameSettings.BepInEx.Configs.SeasonsConfigs.FoggySpiritsFogUpdateIntervalGameMinutes?.Value ?? 60;
+            }
+            catch { }
+
+            intervalMinutes = Mathf.Clamp(intervalMinutes, 1, 240);
+
+            SeasonFogCycleState state = FoggySpiritsSeasonDefinition.Instance.GetFogCycleState();
+
+            // Seed displayed/simulated from the current season value before the first tick.
+            if (state.DisplayedDensity < 0f)
+                state.DisplayedDensity = Mathf.Clamp(season.FogDensity, 0f, 1f);
+            if (state.SimulatedDensity < 0f)
+                state.SimulatedDensity = state.DisplayedDensity;
+
+            bool wasAnchored = _foggySpiritsFogClock.HasAnchor;
+            int newlyQueued = _foggySpiritsFogClock.Observe(intervalMinutes, 24);
+            if (!wasAnchored)
+            {
+                // First observation: establish a baseline target without consuming a fake tick.
+                if (state.LastTarget < 0f)
+                    FoggySpiritsSeasonDefinition.Instance.ApplyNextFogTarget(season, "initial");
+                FoggySpiritsSeasonDefinition.Instance.EnsureClimateContinuity(season, reason);
+#if DEBUG
+                OutwardGameSettings.LogMessage($"SeasonsManager@FoggySpiritsFogScheduler initial ({reason}) interval={intervalMinutes}m hour={TOD_Sky.Instance?.Cycle?.Hour:0.00}");
+#endif
+                return;
+            }
+
+            int steps = _foggySpiritsFogClock.ConsumeAll(24);
+            if (steps <= 0)
+            {
+                FoggySpiritsSeasonDefinition.Instance.EnsureClimateContinuity(season, reason);
+                return;
+            }
+
+            float sim = state.SimulatedDensity >= 0f ? state.SimulatedDensity : (state.DisplayedDensity >= 0f ? state.DisplayedDensity : season.FogDensity);
+            for (int i = 0; i < steps; i++)
+                sim = FoggySpiritsSeasonDefinition.Instance.EvaluateNextTarget(sim);
+
+            float duration = SeasonFogDynamicsEvaluator.PickTransitionDurationSeconds(FoggySpiritsSeasonDefinition.CreateFogProfile());
+            if (steps > 1)
+            {
+                float cap = 90f;
+                try { cap = Mathf.Clamp(global::OutwardGameSettings.BepInEx.Configs.SeasonsConfigs.FoggySpiritsFogCatchUpMaxSeconds?.Value ?? 90f, 10f, 300f); } catch { }
+                duration = Mathf.Clamp(duration * steps, duration, cap);
+            }
+
+#if DEBUG
+            OutwardGameSettings.LogMessage($"SeasonsManager@FoggySpiritsFogScheduler ({reason}) steps={steps} newlyQueued={newlyQueued} intervalMin={intervalMinutes} target={sim:0.000} duration={duration:0.1f}s dir={state.Direction} step={state.StepsInDirection}/{state.StepsRequired}");
+#endif
+            FoggySpiritsSeasonDefinition.Instance.ApplyFogTarget(season, sim, steps > 1 ? "catchup" : "interval", duration);
+            FoggySpiritsSeasonDefinition.Instance.TickClimateSwing(season, steps, reason);
         }
 
         public static void FillSnowEffectsFromRain()

@@ -59,6 +59,8 @@ namespace OutwardGameSettings
             EnemyWaveWeightsConfigs.Init(this);
             CustomWaveCharactersConfigs.Init(this);
             SeasonsConfigs.Init(this);
+            FogQualityConfigs.Init(this);
+            MaintenanceConfigs.Init(this);
 
             SeasonsManager.Instance.Init();
 

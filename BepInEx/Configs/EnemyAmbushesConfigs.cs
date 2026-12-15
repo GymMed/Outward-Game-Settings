@@ -21,11 +21,11 @@ namespace OutwardGameSettings.BepInEx.Configs
                 "Enemy Ambush",
                 "EnableEnemyAmbushes",
                 true,
-                "Enable random enemy ambush scenarios?"
+                "Enable random enemy ambush scenarios? Town/city ambush checks roll at night (20:00-04:00)."
             );
 
             var chanceEnemyAmbushDescription = new ConfigDescription(
-                "What is the chance(%) of enemy ambush to happen within 3 days?",
+                "What is the chance(%) of enemy ambush to happen within 3 days? (Town/city ambush checks roll only at night: 20:00-04:00.)",
                 new AcceptableValueRange<int>(0, 100)
             );
 

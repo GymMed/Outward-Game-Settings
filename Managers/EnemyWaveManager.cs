@@ -211,7 +211,7 @@ namespace OutwardGameSettings.Managers
                 return false;
 
             float timeOfDay = EnvironmentConditions.Instance.TimeOfDay;
-            if (timeOfDay > 20f || timeOfDay < 4f)
+            if (timeOfDay >= 4f && timeOfDay < 20f)
                 return false;
 
             return true;
@@ -323,13 +323,15 @@ namespace OutwardGameSettings.Managers
 
         public IEnumerator StartWar(int wavesAmount)
         {
+            EventBusPublisher.SendEnemyWarStartBegin(wavesAmount);
             for (int currentWave = 0; currentWave < wavesAmount; currentWave++)
             {
                 SpawnRandomWave(false);
                 yield return new WaitForSeconds(0.3f);
             }
 
-            EventBusPublisher.SendEnemyWarStarted();
+            EventBusPublisher.SendEnemyWarStarted(); // legacy
+            EventBusPublisher.SendEnemyWarStartEnd(wavesAmount);
         }
 
         public void StartWave(int wave, bool notifyOnAmbush = true)
@@ -345,8 +347,11 @@ namespace OutwardGameSettings.Managers
                 return;
             }
 
+            string waveId = EnemiesWaves[waveIndex]?.WaveId;
+            EventBusPublisher.SendEnemyWandererSpawnBegin(waveIndex, waveId);
             EnemiesWaves[waveIndex].AddEnemyAroundMaster("Wanderer");
-            EventBusPublisher.SendEnemyWandererSpawned();
+            EventBusPublisher.SendEnemyWandererSpawned(); // legacy
+            EventBusPublisher.SendEnemyWandererSpawnEnd(waveIndex, waveId);
         }
 
         public void CleanDeadBodies()

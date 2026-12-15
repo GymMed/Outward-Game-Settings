@@ -1,90 +1,61 @@
-﻿using OutwardModsCommunicator.EventBus;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+﻿using OutwardGameSettings.Events.Publishers;
 
 namespace OutwardGameSettings.Events
 {
+    /// <summary>
+    /// Facade for backward-compatible event publishing. Domain events live in Events/Publishers.
+    /// </summary>
     public static class EventBusPublisher
     {
-        // if this keeps growing, I recommend creating enum a little bit more verbose
-        public const string EnchantmentMenuTryEnchant = "EnchantmentMenu@TryEnchant";
-        public const string EnchantmentTableDoneEnchantingFail = "EnchantmentTable@DoneEnchanting_Fail";
-        public const string EnchantmentTableDoneEnchantingSuccess = "EnchantmentTable@DoneEnchanting_Success";
+        public const string EnchantmentMenuTryEnchant = EnchantmentEventsPublisher.EnchantmentMenuTryEnchant;
+        public const string EnchantmentTableDoneEnchantingFail = EnchantmentEventsPublisher.EnchantmentTableDoneEnchantingFail;
+        public const string EnchantmentTableDoneEnchantingSuccess = EnchantmentEventsPublisher.EnchantmentTableDoneEnchantingSuccess;
+        public const string CharacterOnReceiveHitLearnedSkill = EnchantmentEventsPublisher.CharacterOnReceiveHitLearnedSkill;
 
-        public const string CharacterOnReceiveHitLearnedSkill = "Character@OnReceiveHit_LearnedSkill";
+        public const string EnemyWaveStarted = EnemyWaveEventsPublisher.EnemyWaveStartEnd;
+        public const string EnemyWaveStartBegin = EnemyWaveEventsPublisher.EnemyWaveStartBegin;
+        public const string EnemyWaveStartEnd = EnemyWaveEventsPublisher.EnemyWaveStartEnd;
 
-        public const string EnemyWaveStarted = "EnemiesWave@StartWave_End";
-        public const string EnemyWarStarted = "EnemyWaveManager@StartWar_End";
-        public const string EnemyWandererSpawned = "EnemyWaveManager@SpawnWanderer_End";
+        public const string EnemyWarStarted = EnemyWaveEventsPublisher.EnemyWarStartEnd;
+        public const string EnemyWarStartBegin = EnemyWaveEventsPublisher.EnemyWarStartBegin;
+        public const string EnemyWarStartEnd = EnemyWaveEventsPublisher.EnemyWarStartEnd;
 
-        public static void SendTryEnchant(EnchantmentMenu enchantmentMenu)
-        {
-            var payload = new EventPayload
-            {
-                ["menu"] = enchantmentMenu,
-            };
+        public const string EnemyWandererSpawned = EnemyWaveEventsPublisher.EnemyWandererSpawnEnd;
+        public const string EnemyWandererSpawnBegin = EnemyWaveEventsPublisher.EnemyWandererSpawnBegin;
+        public const string EnemyWandererSpawnEnd = EnemyWaveEventsPublisher.EnemyWandererSpawnEnd;
 
-            EventBus.Publish(OutwardGameSettings.GUID, EnchantmentMenuTryEnchant, payload);
-        }
+        public const string CustomSeasonStartBegin = SeasonEventsPublisher.CustomSeasonStartBegin;
+        public const string CustomSeasonStartEnd = SeasonEventsPublisher.CustomSeasonStartEnd;
+        public const string FoggySpiritsFogTransitionBegin = SeasonEventsPublisher.FoggySpiritsFogTransitionBegin;
+        public const string FoggySpiritsFogTransitionEnd = SeasonEventsPublisher.FoggySpiritsFogTransitionEnd;
 
-        public static void SendFailEnchanting(EnchantmentTable enchantmentTable)
-        {
-            var payload = new EventPayload
-            {
-                ["table"] = enchantmentTable,
-            };
+        public static void SendTryEnchant(EnchantmentMenu enchantmentMenu) => EnchantmentEventsPublisher.SendTryEnchant(enchantmentMenu);
+        public static void SendFailEnchanting(EnchantmentTable enchantmentTable) => EnchantmentEventsPublisher.SendFailEnchanting(enchantmentTable);
+        public static void SendSuccessEnchanting(EnchantmentTable enchantmentTable) => EnchantmentEventsPublisher.SendSuccessEnchanting(enchantmentTable);
+        public static void SendLearnedSkillOnKill(int skillId) => EnchantmentEventsPublisher.SendLearnedSkillOnKill(skillId);
 
-            EventBus.Publish(OutwardGameSettings.GUID, EnchantmentTableDoneEnchantingFail, payload);
-        }
+        public static void SendEnemyWaveStarted() => EnemyWaveEventsPublisher.SendEnemyWaveStartEnd(string.Empty, string.Empty, 0, false, false);
+        public static void SendEnemyWaveStartBegin(string waveId, string enemyNamePrefix, int plannedEnemies, bool shouldNotify, bool isWar) =>
+            EnemyWaveEventsPublisher.SendEnemyWaveStartBegin(waveId, enemyNamePrefix, plannedEnemies, shouldNotify, isWar);
+        public static void SendEnemyWaveStartEnd(string waveId, string enemyNamePrefix, int plannedEnemies, bool shouldNotify, bool isWar) =>
+            EnemyWaveEventsPublisher.SendEnemyWaveStartEnd(waveId, enemyNamePrefix, plannedEnemies, shouldNotify, isWar);
 
-        public static void SendSuccessEnchanting(EnchantmentTable enchantmentTable)
-        {
-            var payload = new EventPayload
-            {
-                ["table"] = enchantmentTable,
-            };
+        public static void SendEnemyWarStarted() => EnemyWaveEventsPublisher.SendEnemyWarStartEnd(0);
+        public static void SendEnemyWarStartBegin(int wavesAmount) => EnemyWaveEventsPublisher.SendEnemyWarStartBegin(wavesAmount);
+        public static void SendEnemyWarStartEnd(int wavesAmount) => EnemyWaveEventsPublisher.SendEnemyWarStartEnd(wavesAmount);
 
-            EventBus.Publish(OutwardGameSettings.GUID, EnchantmentTableDoneEnchantingSuccess, payload);
-        }
+        public static void SendEnemyWandererSpawned() => EnemyWaveEventsPublisher.SendEnemyWandererSpawnEnd(-1, string.Empty);
+        public static void SendEnemyWandererSpawnBegin(int waveIndex, string waveId) => EnemyWaveEventsPublisher.SendEnemyWandererSpawnBegin(waveIndex, waveId);
+        public static void SendEnemyWandererSpawnEnd(int waveIndex, string waveId) => EnemyWaveEventsPublisher.SendEnemyWandererSpawnEnd(waveIndex, waveId);
 
-        public static void SendLearnedSkillOnKill(int skillId)
-        {
-            var payload = new EventPayload
-            {
-                ["skillId"] = skillId,
-            };
+        public static void SendCustomSeasonStartBegin(int seasonAreaId, int previousSeasonIndex, string previousSeasonName, string previousCustomSeasonName, int newSeasonIndex, string newSeasonName, string newCustomSeasonName, string reason) =>
+            SeasonEventsPublisher.SendCustomSeasonStartBegin(seasonAreaId, previousSeasonIndex, previousSeasonName, previousCustomSeasonName, newSeasonIndex, newSeasonName, newCustomSeasonName, reason);
+        public static void SendCustomSeasonStartEnd(int seasonAreaId, int previousSeasonIndex, string previousSeasonName, string previousCustomSeasonName, int newSeasonIndex, string newSeasonName, string newCustomSeasonName, string reason) =>
+            SeasonEventsPublisher.SendCustomSeasonStartEnd(seasonAreaId, previousSeasonIndex, previousSeasonName, previousCustomSeasonName, newSeasonIndex, newSeasonName, newCustomSeasonName, reason);
 
-            EventBus.Publish(OutwardGameSettings.GUID, CharacterOnReceiveHitLearnedSkill, payload);
-        }
-
-        public static void SendEnemyWaveStarted()
-        {
-            var payload = new EventPayload
-            {
-            };
-
-            EventBus.Publish(OutwardGameSettings.GUID, EnemyWaveStarted, payload);
-        }
-
-        public static void SendEnemyWarStarted()
-        {
-            var payload = new EventPayload
-            {
-            };
-
-            EventBus.Publish(OutwardGameSettings.GUID, EnemyWarStarted, payload);
-        }
-
-        public static void SendEnemyWandererSpawned()
-        {
-            var payload = new EventPayload
-            {
-            };
-
-            EventBus.Publish(OutwardGameSettings.GUID, EnemyWandererSpawned, payload);
-        }
+        public static void SendFoggySpiritsFogTransitionBegin(float fromFog, float toFog, float durationSeconds, string reason, int direction, int steps) =>
+            SeasonEventsPublisher.SendFoggySpiritsFogTransitionBegin(fromFog, toFog, durationSeconds, reason, direction, steps);
+        public static void SendFoggySpiritsFogTransitionEnd(float fromFog, float toFog, float durationSeconds, string reason, int direction, bool interrupted) =>
+            SeasonEventsPublisher.SendFoggySpiritsFogTransitionEnd(fromFog, toFog, durationSeconds, reason, direction, interrupted);
     }
 }

@@ -15,6 +15,7 @@ using OutwardGameSettings.Utility.Enemies.Restore.Gates;
 using OutwardGameSettings.Utility.Enemies.Restore.Policies;
 using OutwardGameSettings.Utility.Enemies.Restore.Models;
 using OutwardGameSettings.Utility.Enemies.Restore.Contracts;
+using OutwardGameSettings.Utility.Enemies.Scaling;
 using OutwardGameSettings.Utility.Logging;
 using SideLoader;
 using System;
@@ -177,6 +178,15 @@ namespace OutwardGameSettings.Utility.Enemies
             bool restoreSpawn = IsRestoreSpawn;
             Template.OnSpawn += (spawningChar, name) =>
             {
+                try
+                {
+                    EnemyScaleService.Apply(spawningChar, Template.Scale);
+                }
+                catch (Exception ex)
+                {
+                    LogService.LogException(ex, "EnemyTemplate@SpawnOrReset scale application failed");
+                }
+
                 // Restore skills are owned by EnemySpawnStateService.ApplySkillsCoroutine.
                 // Running the original EnemySkillsManager here too would generate a second copy
                 // and add duplicate AICSkillAvailable/AIEUseSkill pairs to the AI combat state.

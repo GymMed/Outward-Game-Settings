@@ -380,6 +380,27 @@ namespace OutwardGameSettings.Managers
                 LogArmorSelectionFailure(nameof(SetRandomEquipment), "foot", options);
         }
 
+        public System.Collections.IEnumerator SetRandomEquipmentRoutine(EnemyTemplate template, EquipmentSelectionOptions options = null)
+        {
+            if (GetRandomArmorOfType(EquipmentSlot.EquipmentSlotIDs.Helmet, out ArmorData randomHelmet, options))
+                template.Template.Helmet_ID = randomHelmet.ItemId;
+            else
+                LogArmorSelectionFailure(nameof(SetRandomEquipmentRoutine), "helmet", options);
+            yield return null;
+
+            if (GetRandomArmorOfType(EquipmentSlot.EquipmentSlotIDs.Chest, out ArmorData randomChest, options))
+                template.Template.Chest_ID = randomChest.ItemId;
+            else
+                LogArmorSelectionFailure(nameof(SetRandomEquipmentRoutine), "chest", options);
+            yield return null;
+
+            if (GetRandomArmorOfType(EquipmentSlot.EquipmentSlotIDs.Foot, out ArmorData randomBoots, options))
+                template.Template.Boots_ID = randomBoots.ItemId;
+            else
+                LogArmorSelectionFailure(nameof(SetRandomEquipmentRoutine), "foot", options);
+            yield return null;
+        }
+
         public int SetRandomEquipmentForPrice(EnemyTemplate template, int price = 0, EquipmentSelectionOptions options = null)
         {
             if (GetRandomArmorOfTypeForPrice(EquipmentSlot.EquipmentSlotIDs.Helmet, out ArmorData randomHelmet, price, GetMinPrice(price), options))
@@ -407,6 +428,37 @@ namespace OutwardGameSettings.Managers
                 LogArmorSelectionFailure(nameof(SetRandomEquipmentForPrice), "foot", options);
 
             return price;
+        }
+
+        public System.Collections.IEnumerator SetRandomEquipmentForPriceRoutine(EnemyTemplate template, System.Action<int> onUnusedMoney, int price = 0, EquipmentSelectionOptions options = null)
+        {
+            if (GetRandomArmorOfTypeForPrice(EquipmentSlot.EquipmentSlotIDs.Helmet, out ArmorData randomHelmet, price, GetMinPrice(price), options))
+            {
+                template.Template.Helmet_ID = randomHelmet.ItemId;
+                price = Mathf.Clamp(price - randomHelmet.GoldValue, 0, price);
+            }
+            else
+                LogArmorSelectionFailure(nameof(SetRandomEquipmentForPriceRoutine), "helmet", options);
+            yield return null;
+
+            if (GetRandomArmorOfTypeForPrice(EquipmentSlot.EquipmentSlotIDs.Chest, out ArmorData randomChest, price, GetMinPrice(price), options))
+            {
+                template.Template.Chest_ID = randomChest.ItemId;
+                price = Mathf.Clamp(price - randomChest.GoldValue, 0, price);
+            }
+            else
+                LogArmorSelectionFailure(nameof(SetRandomEquipmentForPriceRoutine), "chest", options);
+            yield return null;
+
+            if (GetRandomArmorOfTypeForPrice(EquipmentSlot.EquipmentSlotIDs.Foot, out ArmorData randomBoots, price, GetMinPrice(price), options))
+            {
+                template.Template.Boots_ID = randomBoots.ItemId;
+                price = Mathf.Clamp(price - randomBoots.GoldValue, 0, price);
+            }
+            else
+                LogArmorSelectionFailure(nameof(SetRandomEquipmentForPriceRoutine), "foot", options);
+            onUnusedMoney?.Invoke(price);
+            yield return null;
         }
 
         public void SetRandomEquipmentForSamePrice(EnemyTemplate template, int price = 0, EquipmentSelectionOptions options = null)

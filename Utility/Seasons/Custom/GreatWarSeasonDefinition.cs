@@ -29,7 +29,8 @@ namespace OutwardGameSettings.Utility.Seasons.Custom
             season.MaxDayTemperature = TemperatureSteps.Warm;
             season.MinDayTemperature = TemperatureSteps.Fresh;
 
-            season.FogDensity = 0.008f;
+            // Atmosphere (kept very low so Great War reads as dry/ashen, not fog-heavy)
+            season.FogDensity = 0.003f;
             season.EventThreshold = 1.0f;
         }
 

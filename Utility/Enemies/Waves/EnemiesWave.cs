@@ -78,6 +78,9 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
 
             int totalEnemies = UnityEngine.Random.Range(MinEnemies, MaxEnemies);
 
+            if (!isWar)
+                EventBusPublisher.SendEnemyWaveStartBegin(WaveId, EnemyNamePrefix, totalEnemies, shouldNotify, isWar);
+
             yield return EnemyWaveManager.Instance.StartCoroutine(PrepareSpawnPositions(totalEnemies));
 
             bool scaleByPartyWealth = EnemiesConfigs.ScaleScenarioEnemiesPower.Value;
@@ -88,11 +91,14 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
                 NotificationsManager.Instance.BroadcastGlobalTopNotification(NotificationMessage);
 
             int randomAudio = UnityEngine.Random.Range(0, AmbushSounds.Count);
-
-            Global.AudioManager.PlaySoundAtPosition(AmbushSounds[randomAudio], masterCharacter.transform.position);
+            if (AmbushSounds.Count > 0 && randomAudio >= 0 && randomAudio < AmbushSounds.Count)
+                Global.AudioManager.PlaySoundAtPosition(AmbushSounds[randomAudio], masterCharacter.transform.position);
 
             if (!isWar)
-                EventBusPublisher.SendEnemyWaveStarted();
+            {
+                EventBusPublisher.SendEnemyWaveStarted(); // legacy
+                EventBusPublisher.SendEnemyWaveStartEnd(WaveId, EnemyNamePrefix, totalEnemies, shouldNotify, isWar);
+            }
         }
 
         IEnumerator PrepareSpawnPositions(int totalPositions)
@@ -130,7 +136,16 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
         {
             foreach (var position in cachedPositions)
             {
+                yield return null; // let a frame render before heavy spawn work
+#if DEBUG
+                float t0 = Time.realtimeSinceStartup;
+#endif
                 EnemyTemplate enemy = AddEnemy(enemyName, position);
+#if DEBUG
+                float dt = (Time.realtimeSinceStartup - t0) * 1000f;
+                if (dt > 10f)
+                    OutwardGameSettings.LogMessage($"[SpawnTiming] {WaveId} AddEnemy '{enemyName}' took {dt:0.0}ms");
+#endif
                 RegisterSpawn(enemy, position, 0, false);
                 yield return new WaitForSeconds(0.1f); // delay between spawns
             }
@@ -142,9 +157,12 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
 
             foreach (var position in cachedPositions.ToList())
             {
+                yield return null; // let a frame render before heavy spawn work
                 EnemyTemplate enemy;
                 int usedBudget = 0;
-
+#if DEBUG
+                float t0 = Time.realtimeSinceStartup;
+#endif
                 if (scaleByPartyWealth)
                 {
                     enemy = AddEnemy(enemyName, position, out int unusedMoney, totalMoney);
@@ -155,6 +173,11 @@ namespace OutwardGameSettings.Utility.Enemies.Waves
                 {
                     enemy = AddEnemy(enemyName, position);
                 }
+#if DEBUG
+                float dt = (Time.realtimeSinceStartup - t0) * 1000f;
+                if (dt > 10f)
+                    OutwardGameSettings.LogMessage($"[SpawnTiming] {WaveId} AddEnemy '{enemyName}' took {dt:0.0}ms (scaled={scaleByPartyWealth})");
+#endif
 
                 RegisterSpawn(enemy, position, usedBudget, scaleByPartyWealth);
                 yield return new WaitForSeconds(0.1f); // delay between spawns
