@@ -53,10 +53,13 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             if (maxSkyFog < minSkyFog) maxSkyFog = minSkyFog;
 
             // Sky is only visible near the lowest fog point. Hide quickly when fog starts building.
+            // Also gate by distanceT so terrain/sky stay matched (terrain can remain gray farther away).
             float skyClearAmount = ResolveSkyClearAmount(context, t);
-            float skyFoggyT = 1f - skyClearAmount;
+            float distanceClear = 1f - Mathf.Clamp01(distanceT);
+            float horizonSkyClear = skyClearAmount * Mathf.Clamp01(Mathf.InverseLerp(0.15f, 0.85f, distanceClear));
+            float skyFoggyT = 1f - horizonSkyClear;
             // Keep a slight response to fog t while hidden so dense phase is fully occluded.
-            skyFoggyT = Mathf.Max(skyFoggyT, Mathf.Clamp01(t) * skyFoggyT);
+            skyFoggyT = Mathf.Max(skyFoggyT, Mathf.Clamp01(t) * 0.85f);
 
             context.SkyboxFog = Mathf.Lerp(minSkybox, maxSkybox, Mathf.Clamp01(skyFoggyT));
             context.SkyFogginess = Mathf.Lerp(minSkyFog, maxSkyFog, Mathf.Clamp01(skyFoggyT));
@@ -72,9 +75,26 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             context.MistColor = ResolveMistColor(context, tuning, distanceT);
 
             float blurStartT = Mathf.Clamp01(FogQualityConfigs.CustomSeasonMistBlurStartT?.Value ?? 0.25f);
-            context.BlurIntensity = FogQualityConfigs.CustomSeasonMistBlurEnabled != null && FogQualityConfigs.CustomSeasonMistBlurEnabled.Value
-                ? Mathf.Clamp01(Mathf.InverseLerp(blurStartT, 1f, skyT))
-                : 0f;
+            if (FogQualityConfigs.CustomSeasonMistBlurEnabled != null && FogQualityConfigs.CustomSeasonMistBlurEnabled.Value)
+            {
+                float blurT = Mathf.Clamp01(Mathf.InverseLerp(blurStartT, 1f, skyT));
+                float lowMid = Mathf.Clamp01(FogQualityConfigs.CustomSeasonMistBlurLowFogMidIntensity?.Value ?? 0.1f);
+                float highMid = Mathf.Clamp01(FogQualityConfigs.CustomSeasonMistBlurMidIntensity?.Value ?? 0.4f);
+                float lowFar = Mathf.Clamp01(FogQualityConfigs.CustomSeasonMistBlurLowFogFarIntensity?.Value ?? 0.55f);
+                float highFar = Mathf.Clamp01(FogQualityConfigs.CustomSeasonMistBlurFarIntensity?.Value ?? 0.8f);
+                float maxIntensity = Mathf.Clamp01(FogQualityConfigs.CustomSeasonMistBlurMaxIntensity?.Value ?? 0.7f);
+
+                // 3-zone intent: near clear (focus), mid less blurry, far more blurry.
+                // Low fog still keeps some far blur; dense fog increases both mid and far.
+                float mid = Mathf.Lerp(lowMid, highMid, blurT);
+                float far = Mathf.Lerp(lowFar, highFar, blurT);
+                float blur = Mathf.Lerp(mid, far, blurT);
+                context.BlurIntensity = Mathf.Clamp(blur, 0f, maxIntensity);
+            }
+            else
+            {
+                context.BlurIntensity = 0f;
+            }
             context.BlurFocusDistance = ResolveBlurFocusDistance();
 
             // Keep plan stable (no runtime mode switching) to avoid instant fog jumps.
@@ -113,7 +133,9 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             float maxLum = Mathf.Clamp(Mathf.Max(minLum, usedAreaPalette ? 0.90f : 0.82f), 0.05f, 1f);
 
             // Lift dark mist (night/black fog). For area palettes preserve hue (scale up) instead of adding gray.
-            if (mistLum < minLum)
+            // Exception: intentionally dark palettes (ash/black) should remain dark.
+            bool allowDarkPalette = usedAreaPalette && mistLum <= 0.08f;
+            if (mistLum < minLum && !allowDarkPalette)
             {
                 if (usedAreaPalette && mistLum > 0.0001f)
                 {

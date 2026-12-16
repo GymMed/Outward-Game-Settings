@@ -46,7 +46,7 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             if (dof == null)
             {
 #if DEBUG
-                LogDebugOnce($"[FogQuality][DOF] unavailable: {resolveReason}");
+                LogDof($"[FogQuality][Blur] unavailable: {resolveReason}");
 #endif
                 return;
             }
@@ -58,10 +58,10 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
                 _baselines[key] = baseline;
             }
 
-            float intensity = GetIntensity(context);
-            float maxIntensity = Mathf.Clamp01(FogQualityConfigs.CustomSeasonMistBlurMaxIntensity?.Value ?? 0.45f);
-            // Keep blur mostly far-distance and subtle near camera, but noticeable.
-            intensity = Mathf.Clamp01(Mathf.Pow(Mathf.Clamp01(intensity), 1.35f) * maxIntensity);
+            // Resolver owns blur profile (low/high mid/far, cap). Tuner only applies DOF params.
+            float intensity = Mathf.Clamp01(GetIntensity(context));
+            float maxIntensity = Mathf.Clamp01(FogQualityConfigs.CustomSeasonMistBlurMaxIntensity?.Value ?? 0.7f);
+            intensity = Mathf.Min(intensity, maxIntensity);
             bool shouldEnable = ShouldEnable(context) && intensity > 0.001f;
             if (!shouldEnable)
             {
@@ -141,13 +141,14 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             {
                 // Keep character sharp (focus = camera-to-character + offset), blur far distance strongly.
                 float focusDistance = (context != null && context.HasResolvedVisualState && context.BlurFocusDistance > 0.1f)
-                    ? Mathf.Clamp(context.BlurFocusDistance, 0.1f, 100f)
-                    : Mathf.Clamp(FogQualityConfigs.CustomSeasonMistBlurFocusDistance?.Value ?? 12f, 0.1f, 100f);
-                float maxAperture = Mathf.Clamp(FogQualityConfigs.CustomSeasonMistBlurAperture?.Value ?? 5.5f, 0.1f, 32f);
-                float maxFocalLength = Mathf.Clamp(FogQualityConfigs.CustomSeasonMistBlurFocalLength?.Value ?? 85f, 1f, 300f);
+                    ? Mathf.Clamp(context.BlurFocusDistance, 0.1f, 200f)
+                    : Mathf.Clamp(FogQualityConfigs.CustomSeasonMistBlurFocusDistance?.Value ?? 12f, 0.1f, 200f);
+                float blurAperture = Mathf.Clamp(FogQualityConfigs.CustomSeasonMistBlurAperture?.Value ?? 8.0f, 0.1f, 32f);
+                float maxFocalLength = Mathf.Clamp(FogQualityConfigs.CustomSeasonMistBlurFocalLength?.Value ?? 150f, 1f, 300f);
                 int kernelSize = Mathf.Clamp(FogQualityConfigs.CustomSeasonMistBlurKernelSize?.Value ?? 2, 0, 3);
 
-                float aperture = Mathf.Lerp(0.1f, maxAperture, Mathf.Clamp01(intensity));
+                // Higher aperture = sharper/less blur. Keep near clear at low intensity, increase blur with intensity.
+                float aperture = Mathf.Lerp(32f, blurAperture, Mathf.Clamp01(intensity));
                 float focalLength = Mathf.Lerp(1f, maxFocalLength, Mathf.Clamp01(intensity));
 
                 // PostProcessEffectSettings: "active" is a plain bool property; "enabled" is a BoolParameter.
@@ -159,7 +160,7 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
                 SetParameterEnumInt(dof, "kernelSize", kernelSize, true);
 
 #if DEBUG
-                LogDebugOnce($"[FogQuality][DOF] applied intensity={intensity:0.00} focus={focusDistance:0.0} aperture={aperture:0.00} focal={focalLength:0.0} kernel={kernelSize} active={GetMemberValue(dof, "active")}");
+                LogDof($"[FogQuality][Blur] applied intensity={intensity:0.00} focus={focusDistance:0.0} aperture={aperture:0.00} focal={focalLength:0.0} kernel={kernelSize} t={(context!=null?context.DynamicT: -1f):0.00}");
 #endif
             }
             catch (Exception ex)
@@ -418,7 +419,7 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
         }
 
 #if DEBUG
-        private static void LogDebugOnce(string message)
+        private static void LogDof(string message)
         {
             if (Time.realtimeSinceStartup - _lastDebugLogTime < 5f)
                 return;

@@ -1,6 +1,7 @@
 using OutwardGameSettings.BepInEx.Configs;
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using UnityEngine;
 
 namespace OutwardGameSettings.Utility.Graphics.Fog
@@ -11,16 +12,8 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
     /// </summary>
     public static class ItemHighlightFogTuner
     {
-        private sealed class State
-        {
-            public int Id;
-            public WeakReference<Component> Ref;
-            public readonly Dictionary<int, float> LightIntensity = new Dictionary<int, float>();
-            public readonly Dictionary<int, Color> ParticleColor = new Dictionary<int, Color>();
-            public readonly Dictionary<int, bool> RendererEnabled = new Dictionary<int, bool>();
-        }
 
-        private static readonly Dictionary<int, State> _states = new Dictionary<int, State>();
+        private static readonly Dictionary<int, ItemHighlightFogState> _states = new Dictionary<int, ItemHighlightFogState>();
         private static readonly HashSet<int> _logged = new HashSet<int>();
         private static float _lastCleanup;
 #if DEBUG
@@ -39,13 +32,88 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             if (highlight == null) return;
             int id = highlight.GetInstanceID();
             if (_states.ContainsKey(id)) return;
-            _states[id] = new State { Id = id, Ref = new WeakReference<Component>(highlight) };
+            _states[id] = new ItemHighlightFogState { Id = id, Ref = new WeakReference<Component>(highlight) };
         }
 
         public static void Unregister(Component highlight)
         {
             if (highlight == null) return;
+            RestoreHighlightById(highlight.GetInstanceID());
             _states.Remove(highlight.GetInstanceID());
+        }
+
+        /// <summary>
+        /// Re-applies dimming after vanilla InteractionHighlight.Update re-enables the main renderer.
+        /// </summary>
+        public static void ReapplyIfRegistered(Component highlight)
+        {
+            if (highlight == null) return;
+            if (FogQualityConfigs.SoftenItemHighlightsInFog == null || !FogQualityConfigs.SoftenItemHighlightsInFog.Value)
+                return;
+            if (!_states.TryGetValue(highlight.GetInstanceID(), out ItemHighlightFogState state) || state == null)
+            {
+                // Dynamic loot highlight may not have been caught by ItemHighlight-specific patches.
+                Register(highlight);
+                if (!_states.TryGetValue(highlight.GetInstanceID(), out state) || state == null)
+                    return;
+            }
+
+            FogApplyContext context = FogQualityService.GetContextForCurrentFrame();
+            if (context == null || !context.IsCustomSeason || !context.IsInScope)
+                return;
+
+            float fogT = Mathf.Clamp01(context.DynamicT);
+            float minMul = Mathf.Clamp01(FogQualityConfigs.ItemHighlightFogIntensityMultiplier?.Value ?? 0.15f);
+            float mul = Mathf.Lerp(1f, minMul, Smooth01(fogT));
+            bool hideUnmatched = FogQualityConfigs.ItemHighlightHideUnmatchedInDenseFog == null || FogQualityConfigs.ItemHighlightHideUnmatchedInDenseFog.Value;
+            bool denseEnoughToHide = fogT >= 0.35f;
+            int matched = 0, unmatched = 0, hidden = 0;
+            if (_mpb == null) _mpb = new MaterialPropertyBlock();
+            ApplyToHighlight(highlight, state, mul, hideUnmatched, denseEnoughToHide, ref matched, ref unmatched, ref hidden);
+        }
+
+        private static void RestoreHighlightById(int id)
+        {
+            if (!_states.TryGetValue(id, out ItemHighlightFogState s) || s == null)
+                return;
+            if (s.Ref == null || !s.Ref.TryGetTarget(out Component c) || c == null)
+                return;
+            try
+            {
+                Light[] lights = c.GetComponentsInChildren<Light>(true);
+                for (int i = 0; i < lights.Length; i++)
+                {
+                    Light l = lights[i];
+                    if (l == null) continue;
+                    int lid = l.GetInstanceID();
+                    if (s.LightIntensity.TryGetValue(lid, out float baseI)) l.intensity = baseI;
+                    if (s.LightRange.TryGetValue(lid, out float baseR)) l.range = baseR;
+                }
+                ParticleSystem[] pss = c.GetComponentsInChildren<ParticleSystem>(true);
+                for (int i = 0; i < pss.Length; i++)
+                {
+                    ParticleSystem ps = pss[i];
+                    if (ps == null) continue;
+                    if (s.ParticleColor.TryGetValue(ps.GetInstanceID(), out Color baseC))
+                    {
+                        var main = ps.main;
+                        main.startColor = new ParticleSystem.MinMaxGradient(baseC);
+                    }
+                }
+                Renderer[] renderers = c.GetComponentsInChildren<Renderer>(true);
+                for (int i = 0; i < renderers.Length; i++)
+                {
+                    Renderer r = renderers[i];
+                    if (r == null) continue;
+                    if (s.HiddenRenderersByFog.Contains(r.GetInstanceID()))
+                        r.enabled = true;
+                    if (_mpb == null) _mpb = new MaterialPropertyBlock();
+                    _mpb.Clear();
+                    r.SetPropertyBlock(_mpb);
+                }
+                s.HiddenRenderersByFog.Clear();
+            }
+            catch { }
         }
 
         public static void Apply(FogApplyContext context)
@@ -83,7 +151,7 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             int hiddenRenderers = 0;
             foreach (var kv in _states)
             {
-                State s = kv.Value;
+                ItemHighlightFogState s = kv.Value;
                 if (s == null || s.Ref == null) continue;
                 if (!s.Ref.TryGetTarget(out Component c) || c == null)
                     continue;
@@ -99,11 +167,15 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
 #endif
         }
 
-        private static void ApplyToHighlight(Component highlight, State state, float mul, bool hideUnmatched, bool denseEnoughToHide, ref int matchedRenderers, ref int unmatchedRenderers, ref int hiddenRenderers)
+        private static void ApplyToHighlight(Component highlight, ItemHighlightFogState state, float mul, bool hideUnmatched, bool denseEnoughToHide, ref int matchedRenderers, ref int unmatchedRenderers, ref int hiddenRenderers)
         {
             try
             {
-                // Lights
+                ResolvePrimaryRenderer(highlight, state);
+                float distanceMul = GetDistanceVisibilityMultiplier(highlight);
+                float finalMul = Mathf.Clamp01(mul * distanceMul);
+
+                // Lights: dim intensity and range so the glow softens with fog/distance (no hard square aura).
                 Light[] lights = highlight.GetComponentsInChildren<Light>(true);
                 for (int i = 0; i < lights.Length; i++)
                 {
@@ -115,9 +187,13 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
                         baseI = l.intensity;
                         state.LightIntensity[id] = baseI;
                     }
-                    l.intensity = baseI * mul;
-                    // also dim range a bit so "square/light aura" shrinks in fog
-                    l.range = Mathf.Max(0.1f, l.range); // no-op safety; keep original range
+                    if (!state.LightRange.TryGetValue(id, out float baseRange))
+                    {
+                        baseRange = l.range;
+                        state.LightRange[id] = baseRange;
+                    }
+                    l.intensity = baseI * finalMul;
+                    l.range = Mathf.Max(0.1f, baseRange * Mathf.Lerp(0.4f, 1f, finalMul));
                 }
 
                 // Particle systems
@@ -134,10 +210,10 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
                         state.ParticleColor[id] = baseC;
                     }
                     Color c = baseC;
-                    c.a = baseC.a * mul;
-                    c.r *= mul;
-                    c.g *= mul;
-                    c.b *= mul;
+                    c.a = baseC.a * finalMul;
+                    c.r *= finalMul;
+                    c.g *= finalMul;
+                    c.b *= finalMul;
                     main.startColor = new ParticleSystem.MinMaxGradient(c);
                 }
 
@@ -148,61 +224,66 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
                     Renderer r = renderers[i];
                     if (r == null) continue;
                     int rid = r.GetInstanceID();
-                    if (!state.RendererEnabled.TryGetValue(rid, out bool baseEnabled))
-                    {
-                        baseEnabled = r.enabled;
-                        state.RendererEnabled[rid] = baseEnabled;
-                    }
+                    bool isPrimary = state.PrimaryRendererResolved && rid == state.PrimaryRendererId;
 
                     Material shared = r.sharedMaterial;
-                    if (shared == null)
+                    bool changed = false;
+                    if (shared != null)
                     {
-                        if (hideUnmatched && denseEnoughToHide)
-                        {
-                            if (r.enabled) r.enabled = false;
-                            hiddenRenderers++;
-                        }
-                        else
-                        {
-                            if (r.enabled != baseEnabled) r.enabled = baseEnabled;
-                            unmatchedRenderers++;
-                        }
+                        _mpb.Clear();
+                        r.GetPropertyBlock(_mpb);
+                        changed |= TryScaleColorProp(shared, _mpb, ColorId, finalMul);
+                        changed |= TryScaleColorProp(shared, _mpb, TintColorId, finalMul);
+                        changed |= TryScaleColorProp(shared, _mpb, EmissionColorId, finalMul);
+                        changed |= TryScaleColorProp(shared, _mpb, TintId, finalMul);
+                        changed |= TryScaleColorProp(shared, _mpb, MainColorId, finalMul);
+                        changed |= TryScaleColorProp(shared, _mpb, BaseColorId, finalMul);
+                        if (changed)
+                            r.SetPropertyBlock(_mpb);
+                    }
+
+                    // Primary renderer is controlled by vanilla InteractionHighlight.Update.
+                    // Never force its enabled state (prevents blink/hidden loot).
+                    if (isPrimary)
+                    {
+                        if (changed) matchedRenderers++;
+                        else unmatchedRenderers++;
                         continue;
                     }
 
-                    _mpb.Clear();
-                    r.GetPropertyBlock(_mpb);
+                    // Non-primary visual renderers (extra quads/particles/light billboards): soften first.
+                    // If they cannot be softened enough in dense fog, hide only these fog-owned renderers.
+                    bool isParticleRenderer = r is ParticleSystemRenderer;
+                    bool shouldHideFallback = hideUnmatched && denseEnoughToHide && !changed;
+                    // Matched mesh quads can still read as hard "squares" in fog; hide non-primary quads when very dim.
+                    if (!shouldHideFallback && hideUnmatched && denseEnoughToHide && !isParticleRenderer && finalMul <= 0.20f)
+                        shouldHideFallback = true;
+                    // For particle renderers prefer softening; hide only when clearly dense/far and still not softened.
+                    if (isParticleRenderer)
+                        shouldHideFallback = hideUnmatched && denseEnoughToHide && !changed && finalMul <= 0.25f;
 
-                    bool changed = false;
-                    changed |= TryScaleColorProp(shared, _mpb, ColorId, mul);
-                    changed |= TryScaleColorProp(shared, _mpb, TintColorId, mul);
-                    changed |= TryScaleColorProp(shared, _mpb, EmissionColorId, mul);
-                    changed |= TryScaleColorProp(shared, _mpb, TintId, mul);
-                    changed |= TryScaleColorProp(shared, _mpb, MainColorId, mul);
-                    changed |= TryScaleColorProp(shared, _mpb, BaseColorId, mul);
-
-                    if (changed)
-                    {
-                        r.SetPropertyBlock(_mpb);
-                        if (!r.enabled && baseEnabled) r.enabled = true;
-                        matchedRenderers++;
-                    }
-                    else if (hideUnmatched && denseEnoughToHide)
+                    if (shouldHideFallback)
                     {
                         if (r.enabled) r.enabled = false;
+                        state.HiddenRenderersByFog.Add(rid);
                         hiddenRenderers++;
                     }
                     else
                     {
-                        if (r.enabled != baseEnabled) r.enabled = baseEnabled;
-                        unmatchedRenderers++;
+                        if (state.HiddenRenderersByFog.Contains(rid))
+                        {
+                            if (!r.enabled) r.enabled = true;
+                            state.HiddenRenderersByFog.Remove(rid);
+                        }
+                        if (changed) matchedRenderers++;
+                        else unmatchedRenderers++;
                     }
                 }
 #if DEBUG
                 int hid = highlight.GetInstanceID();
                 if (_logged.Add(hid))
                 {
-                    LogHighlightDetails(highlight, renderers, pss, lights);
+                    LogHighlightDetails(highlight, renderers, pss, lights, state);
                 }
 #endif
             }
@@ -244,7 +325,7 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             List<int> dead = null;
             foreach (var kv in _states)
             {
-                State s = kv.Value;
+                ItemHighlightFogState s = kv.Value;
                 if (s == null || s.Ref == null || !s.Ref.TryGetTarget(out Component c) || c == null)
                 {
                     if (dead == null) dead = new List<int>();
@@ -259,8 +340,9 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
                     {
                         Light l = lights[i];
                         if (l == null) continue;
-                        if (s.LightIntensity.TryGetValue(l.GetInstanceID(), out float baseI))
-                            l.intensity = baseI;
+                        int lid = l.GetInstanceID();
+                        if (s.LightIntensity.TryGetValue(lid, out float baseI)) l.intensity = baseI;
+                        if (s.LightRange.TryGetValue(lid, out float baseR)) l.range = baseR;
                     }
 
                     ParticleSystem[] pss = c.GetComponentsInChildren<ParticleSystem>(true);
@@ -280,11 +362,12 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
                     {
                         Renderer r = renderers[i];
                         if (r == null) continue;
-                        if (s.RendererEnabled.TryGetValue(r.GetInstanceID(), out bool baseEnabled))
-                            r.enabled = baseEnabled;
+                        if (s.HiddenRenderersByFog.Contains(r.GetInstanceID()))
+                            r.enabled = true;
                         _mpb.Clear();
                         r.SetPropertyBlock(_mpb); // clear override
                     }
+                    s.HiddenRenderersByFog.Clear();
                 }
                 catch { }
             }
@@ -300,7 +383,7 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             List<int> dead = null;
             foreach (var kv in _states)
             {
-                State s = kv.Value;
+                ItemHighlightFogState s = kv.Value;
                 if (s == null || s.Ref == null || !s.Ref.TryGetTarget(out Component c) || c == null)
                 {
                     if (dead == null) dead = new List<int>();
@@ -311,15 +394,66 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             for (int i = 0; i < dead.Count; i++) _states.Remove(dead[i]);
         }
 
+        private static readonly Dictionary<Type, FieldInfo> _primaryRendererFieldCache = new Dictionary<Type, FieldInfo>();
+
+        private static void ResolvePrimaryRenderer(Component highlight, ItemHighlightFogState state)
+        {
+            if (state == null || state.PrimaryRendererResolved || highlight == null)
+                return;
+            try
+            {
+                Type t = highlight.GetType();
+                if (!_primaryRendererFieldCache.TryGetValue(t, out FieldInfo field))
+                {
+                    field = t.GetField("m_renderer", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+                    _primaryRendererFieldCache[t] = field;
+                }
+                if (field != null)
+                {
+                    object value = field.GetValue(highlight);
+                    Renderer r = value as Renderer;
+                    if (r != null)
+                        state.PrimaryRendererId = r.GetInstanceID();
+                }
+            }
+            catch { }
+            finally
+            {
+                state.PrimaryRendererResolved = true;
+            }
+        }
+
+        private static float GetDistanceVisibilityMultiplier(Component highlight)
+        {
+            try
+            {
+                if (highlight == null) return 1f;
+                Camera cam = null;
+                Character local = CharacterManager.Instance != null ? CharacterManager.Instance.GetFirstLocalCharacter() : null;
+                if (local != null && local.CharacterCamera != null)
+                    cam = local.CharacterCamera.CameraScript;
+                if (cam == null) cam = Camera.main;
+                if (cam == null) return 1f;
+
+                float dist = Vector3.Distance(cam.transform.position, highlight.transform.position);
+                // Keep near highlights readable, soften with distance. Combined with fog multiplier this removes hard squares.
+                // 0-10m: full, 10-40m: fade to 0.45, beyond 40m: down to 0.2.
+                if (dist <= 10f) return 1f;
+                if (dist <= 40f) return Mathf.Lerp(1f, 0.45f, Mathf.InverseLerp(10f, 40f, dist));
+                return Mathf.Lerp(0.45f, 0.2f, Mathf.InverseLerp(40f, 90f, dist));
+            }
+            catch { return 1f; }
+        }
+
 #if DEBUG
-        private static void LogHighlightDetails(Component highlight, Renderer[] renderers, ParticleSystem[] pss, Light[] lights)
+        private static void LogHighlightDetails(Component highlight, Renderer[] renderers, ParticleSystem[] pss, Light[] lights, ItemHighlightFogState state)
         {
             try
             {
                 int rendererCount = renderers != null ? renderers.Length : 0;
                 int psCount = pss != null ? pss.Length : 0;
                 int lightCount = lights != null ? lights.Length : 0;
-                OutwardGameSettings.LogMessage($"[FogQuality][Highlight] registered name='{highlight.name}' path='{GetPath(highlight.transform)}' renderers={rendererCount} particles={psCount} lights={lightCount}");
+                OutwardGameSettings.LogMessage($"[FogQuality][Highlight] registered name='{highlight.name}' path='{GetPath(highlight.transform)}' renderers={rendererCount} particles={psCount} lights={lightCount} primaryId={(state != null ? state.PrimaryRendererId : 0)}");
                 if (renderers == null) return;
                 for (int i = 0; i < renderers.Length; i++)
                 {
@@ -328,7 +462,9 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
                     Material m = r.sharedMaterial;
                     string shader = (m != null && m.shader != null) ? m.shader.name : "(no-shader)";
                     string props = m != null ? GetColorProps(m) : "(no-mat)";
-                    OutwardGameSettings.LogMessage($"[FogQuality][Highlight]  renderer='{r.name}' type={r.GetType().Name} enabled={r.enabled} shader='{shader}' colorProps={props}");
+                    bool isPrimary = state != null && state.PrimaryRendererResolved && r.GetInstanceID() == state.PrimaryRendererId;
+                    bool hiddenByFog = state != null && state.HiddenRenderersByFog.Contains(r.GetInstanceID());
+                    OutwardGameSettings.LogMessage($"[FogQuality][Highlight]  renderer='{r.name}' type={r.GetType().Name} enabled={r.enabled} primary={isPrimary} hiddenByFog={hiddenByFog} shader='{shader}' colorProps={props}");
                 }
             }
             catch { }

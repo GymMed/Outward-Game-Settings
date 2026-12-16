@@ -8,16 +8,6 @@ using UnityEngine;
 
 namespace OutwardGameSettings.Utility.Graphics.Fog
 {
-    public struct FogColorPalette
-    {
-        public string Name;
-        public Color Color;
-        public FogColorPalette(string name, float r, float g, float b)
-        {
-            Name = name;
-            Color = new Color(Mathf.Clamp01(r), Mathf.Clamp01(g), Mathf.Clamp01(b), 1f);
-        }
-    }
 
     /// <summary>
     /// Resolves area-specific Foggy Spirits mist palettes. Palettes are optional and transition smoothly.
@@ -117,9 +107,26 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
                     list.Add(new FogColorPalette("DarkRed", 0.88f, 0.28f, 0.28f));
                     break;
 
+                case AreaManager.AreaEnum.Levant:
+                case AreaManager.AreaEnum.Abrassar:
+                case AreaManager.AreaEnum.AbrassarDungeon1:
+                case AreaManager.AreaEnum.AbrassarDungeon2:
+                case AreaManager.AreaEnum.AbrassarDungeon3:
+                case AreaManager.AreaEnum.AbrassarDungeon4:
+                case AreaManager.AreaEnum.AbrassarDungeon5:
+                case AreaManager.AreaEnum.AbrassarDungeon6:
+                case AreaManager.AreaEnum.AbrassarDungeon7:
+                case AreaManager.AreaEnum.AbrassarDungeon8:
+                case AreaManager.AreaEnum.AbrassarDungeonsSmall:
+                case AreaManager.AreaEnum.AbrassarDungeonsBosses:
+                    list.Add(new FogColorPalette("SandOrange", 0.96f, 0.58f, 0.18f));
+                    list.Add(new FogColorPalette("SandYellow", 0.98f, 0.86f, 0.28f));
+                    break;
+
                 case AreaManager.AreaEnum.Caldera:
                 case AreaManager.AreaEnum.NewSirocco:
                     list.Add(new FogColorPalette("CalderaRed", 0.92f, 0.34f, 0.22f));
+                    list.Add(new FogColorPalette("AshBlack", 0.04f, 0.04f, 0.05f));
                     break;
 
                 default:

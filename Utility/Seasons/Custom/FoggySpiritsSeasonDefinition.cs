@@ -158,7 +158,7 @@ namespace OutwardGameSettings.Utility.Seasons.Custom
             if (_fogCycleState.SimulatedDensity < 0f)
                 _fogCycleState.SimulatedDensity = displayed;
 
-            SeasonWeatherTransitionService.FogTransitionSnapshot snap = SeasonWeatherTransitionService.GetFogTransitionSnapshot();
+            FogTransitionSnapshot snap = SeasonWeatherTransitionService.GetFogTransitionSnapshot();
             float target = _fogCycleState.LastTarget >= 0f ? _fogCycleState.LastTarget : displayed;
             if (snap != null && snap.TargetValue >= 0f)
                 target = snap.TargetValue;
@@ -185,7 +185,7 @@ namespace OutwardGameSettings.Utility.Seasons.Custom
                     EnemyWaveManager.Instance,
                     () => ResolveFoggySpiritsSeason(),
                     target,
-                    new SeasonWeatherTransitionService.FogTransitionSettings { DurationSeconds = snap.RemainingSeconds, UseSmoothStep = true },
+                    new FogTransitionSettings { DurationSeconds = snap.RemainingSeconds, UseSmoothStep = true },
                     OnFogApplied,
                     OnFogCompleted);
 #if DEBUG
@@ -239,7 +239,7 @@ namespace OutwardGameSettings.Utility.Seasons.Custom
                 EnemyWaveManager.Instance,
                 () => ResolveFoggySpiritsSeason(),
                 clampedTarget,
-                new SeasonWeatherTransitionService.FogTransitionSettings
+                new FogTransitionSettings
                 {
                     DurationSeconds = _fogCycleState.TransitionDurationSeconds,
                     UseSmoothStep = true
@@ -251,7 +251,7 @@ namespace OutwardGameSettings.Utility.Seasons.Custom
         private void OnFogApplied(float value)
         {
             _fogCycleState.DisplayedDensity = value;
-            SeasonWeatherTransitionService.FogTransitionSnapshot snap = SeasonWeatherTransitionService.GetFogTransitionSnapshot();
+            FogTransitionSnapshot snap = SeasonWeatherTransitionService.GetFogTransitionSnapshot();
             if (snap != null)
             {
                 _fogCycleState.TransitionElapsedSeconds = snap.ElapsedSeconds;
@@ -261,7 +261,7 @@ namespace OutwardGameSettings.Utility.Seasons.Custom
             }
         }
 
-        private void OnFogCompleted(SeasonWeatherTransitionService.FogTransitionSnapshot snapshot)
+        private void OnFogCompleted(FogTransitionSnapshot snapshot)
         {
             if (snapshot != null && snapshot.LastAppliedValue >= 0f)
                 _fogCycleState.DisplayedDensity = snapshot.LastAppliedValue;
@@ -440,9 +440,9 @@ namespace OutwardGameSettings.Utility.Seasons.Custom
             if (env != null)
             {
                 if (forceRestart)
-                    SeasonWeatherTransitionService.StartSnowTransition(EnemyWaveManager.Instance, targetSnow, new SeasonWeatherTransitionService.SnowTransitionSettings { DurationSeconds = Mathf.Max(1f, durationSeconds), UseSmoothStep = true });
+                    SeasonWeatherTransitionService.StartSnowTransition(EnemyWaveManager.Instance, targetSnow, new SnowTransitionSettings { DurationSeconds = Mathf.Max(1f, durationSeconds), UseSmoothStep = true });
                 else
-                    SeasonWeatherTransitionService.StartSnowTransition(EnemyWaveManager.Instance, targetSnow, new SeasonWeatherTransitionService.SnowTransitionSettings { DurationSeconds = Mathf.Max(1f, durationSeconds), UseSmoothStep = true });
+                    SeasonWeatherTransitionService.StartSnowTransition(EnemyWaveManager.Instance, targetSnow, new SnowTransitionSettings { DurationSeconds = Mathf.Max(1f, durationSeconds), UseSmoothStep = true });
 
                 // SnowingQuantity is visual intensity; keep moderate in snowy phase, zero in summer-like.
                 env.SnowingQuantity = snowyPhase ? Mathf.Clamp01(targetSnow * 0.35f) : 0f;

@@ -1007,7 +1007,7 @@ namespace OutwardGameSettings.Managers
             // Saved skills are OGS's responsibility, but AI roots and skill state are stabilized by
             // SideLoader/SEP for a short window after spawn. Claim the character first, then wait
             // for that window to close using component names and AI-root stability.
-            SepSettleState settle = new SepSettleState();
+            EnemySpawnSepSettleState settle = new EnemySpawnSepSettleState();
             IEnumerator settleRoutine = WaitForSepSettlement(character, settle);
             while (MoveNextSafe(settleRoutine, "skills-sep-settle", record, character))
                 yield return settleRoutine.Current;
@@ -1098,7 +1098,7 @@ namespace OutwardGameSettings.Managers
             }
         }
 
-        private static IEnumerator WaitForSepSettlement(Character character, SepSettleState state)
+        private static IEnumerator WaitForSepSettlement(Character character, EnemySpawnSepSettleState state)
         {
             if (state == null)
                 yield break;
@@ -1175,16 +1175,6 @@ namespace OutwardGameSettings.Managers
                 LogService.LogException(ex, "GetAiStatesRoot failed");
                 return null;
             }
-        }
-
-        private sealed class SepSettleState
-        {
-            public bool Settled;
-            public bool SepDetected;
-            public bool SawPendingSepSkill;
-            public float Elapsed;
-            public float StableSeconds;
-            public string Reason = "not-run";
         }
 
         /// <summary>

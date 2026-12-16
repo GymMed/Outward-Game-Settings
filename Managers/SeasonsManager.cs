@@ -255,7 +255,7 @@ namespace OutwardGameSettings.Managers
                                 EnemyWaveManager.Instance,
                                 () => SeasonIdentityResolver.Resolve(EnvironmentConditions.Instance).EffectiveSeason ?? EnvironmentConditions.Instance?.CurrentSeason,
                                 effectiveSeason.FogDensity,
-                                new SeasonWeatherTransitionService.FogTransitionSettings
+                                new FogTransitionSettings
                                 {
                                     DurationSeconds = 30f,
                                     UseSmoothStep = true
@@ -271,7 +271,7 @@ namespace OutwardGameSettings.Managers
                             EnemyWaveManager.Instance,
                             () => SeasonIdentityResolver.Resolve(EnvironmentConditions.Instance).EffectiveSeason ?? EnvironmentConditions.Instance?.CurrentSeason,
                             effectiveSeason.FogDensity,
-                            new SeasonWeatherTransitionService.FogTransitionSettings
+                            new FogTransitionSettings
                             {
                                 DurationSeconds = 30f,
                                 UseSmoothStep = true
@@ -284,7 +284,7 @@ namespace OutwardGameSettings.Managers
                     SeasonWeatherTransitionService.StartSnowTransition(
                         EnemyWaveManager.Instance,
                         targetSnow,
-                        new SeasonWeatherTransitionService.SnowTransitionSettings
+                        new SnowTransitionSettings
                         {
                             DurationSeconds = 30f,
                             UseSmoothStep = true
@@ -1419,10 +1419,22 @@ namespace OutwardGameSettings.Managers
             SeasonIdentityContext identity = SeasonIdentityResolver.Resolve(env);
             Season season = identity.EffectiveSeason ?? env?.CurrentSeason;
             if (env == null || season == null)
+            {
+#if DEBUG
+                OutwardGameSettings.LogMessage($"[FoggySpirits][Tick] skip ({reason}) env={(env!=null)} season={(season!=null)}");
+#endif
                 return;
+            }
 
             if (!identity.IsCustomSeasonNamed(CustomSeasonRegistry.FoggySpirits.Name))
+            {
+#if DEBUG
+                // Useful for region-specific "no fog events" diagnosis.
+                string areaName = AreaManager.Instance?.CurrentArea != null ? AreasHelper.GetAreaEnumFromArea(AreaManager.Instance.CurrentArea).ToString() : "null";
+                OutwardGameSettings.LogMessage($"[FoggySpirits][Tick] skip ({reason}) not-foggy name='{identity.EffectiveCustomSeasonName ?? "null"}' area='{areaName}' season='{season?.name}'");
+#endif
                 return;
+            }
 
             int intervalMinutes = 60;
             try

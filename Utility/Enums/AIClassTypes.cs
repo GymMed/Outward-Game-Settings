@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -13,12 +13,5 @@ namespace OutwardGameSettings.Utility.Enums
         Archer,
         Gunner,
         PassiveMage
-    }
-
-    public static class AIClassTypesHelper
-    {
-        public static readonly Dictionary<AIClassTypes, string> Data = new()
-        {
-        };
     }
 }

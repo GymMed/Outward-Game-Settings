@@ -11,62 +11,6 @@ namespace OutwardGameSettings.Utility.Seasons
     /// </summary>
     public static class SeasonWeatherTransitionService
     {
-        public sealed class FogTransitionSnapshot
-        {
-            public float StartValue;
-            public float TargetValue;
-            public float LastAppliedValue;
-            public float DurationSeconds;
-            public float ElapsedSeconds;
-            public bool IsActive;
-            public bool WasInterrupted;
-
-            public float RemainingSeconds => Mathf.Max(0f, DurationSeconds - ElapsedSeconds);
-        }
-
-        public sealed class FogTransitionSettings
-        {
-            public float DurationSeconds = 20f;
-            public bool UseSmoothStep = true;
-            public float SnapThreshold = 0.0005f;
-
-            public static FogTransitionSettings Default => new FogTransitionSettings();
-
-            public FogTransitionSettings Clone()
-            {
-                return new FogTransitionSettings
-                {
-                    DurationSeconds = DurationSeconds,
-                    UseSmoothStep = UseSmoothStep,
-                    SnapThreshold = SnapThreshold
-                };
-            }
-
-            public void Sanitize()
-            {
-                if (float.IsNaN(DurationSeconds) || float.IsInfinity(DurationSeconds) || DurationSeconds < 0.1f)
-                    DurationSeconds = 0.1f;
-                if (float.IsNaN(SnapThreshold) || float.IsInfinity(SnapThreshold) || SnapThreshold < 0f)
-                    SnapThreshold = 0.0005f;
-            }
-        }
-
-        public sealed class SnowTransitionSettings
-        {
-            public float DurationSeconds = 20f;
-            public bool UseSmoothStep = true;
-            public float SnapThreshold = 0.001f;
-
-            public static SnowTransitionSettings Default => new SnowTransitionSettings();
-
-            public void Sanitize()
-            {
-                if (float.IsNaN(DurationSeconds) || float.IsInfinity(DurationSeconds) || DurationSeconds < 0.1f)
-                    DurationSeconds = 0.1f;
-                if (float.IsNaN(SnapThreshold) || float.IsInfinity(SnapThreshold) || SnapThreshold < 0f)
-                    SnapThreshold = 0.001f;
-            }
-        }
 
         private static Coroutine _activeFogTransition;
         private static MonoBehaviour _activeFogRunner;
@@ -75,21 +19,6 @@ namespace OutwardGameSettings.Utility.Seasons
         private static Coroutine _activeSnowTransition;
         private static MonoBehaviour _activeSnowRunner;
         private static object _activeSnowToken;
-
-        private sealed class FogRuntimeState
-        {
-            public Func<Season> SeasonProvider;
-            public FogTransitionSettings Settings;
-            public float StartValue;
-            public float TargetValue;
-            public float LastAppliedValue;
-            public float DurationSeconds;
-            public float ElapsedSeconds;
-            public bool IsActive;
-            public bool WasInterrupted;
-            public Action<float> OnApplied;
-            public Action<FogTransitionSnapshot> OnCompleted;
-        }
 
         public static Coroutine StartFogTransition(float targetFogDensity, FogTransitionSettings settings = null)
         {

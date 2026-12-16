@@ -1,4 +1,4 @@
-﻿using BepInEx;
+using BepInEx;
 using BepInEx.Logging;
 using HarmonyLib;
 using OutwardGameSettings.Utility.Helpers;
@@ -22,7 +22,7 @@ namespace OutwardGameSettings
     public class OutwardGameSettings : BaseUnityPlugin
     {
         public static OutwardGameSettings Instance;
-        public global::OutwardGameSettings.Utility.Enemies.CustomWaves.Services.CustomWaveCatalog CustomWaveCatalog { get; private set; }
+        public global::OutwardGameSettings.Utility.Enemies.CustomWaves.Services.CustomWaveCatalog CustomWaveCatalog { get; internal set; }
         // Choose a GUID for your project. Change "myname" and "mymod".
         public const string GUID = "gymmed.outward_game_settings";
         // Choose a NAME for your project, generally the same as your Assembly Name.
@@ -128,30 +128,5 @@ namespace OutwardGameSettings
             Log.LogMessage($"{OutwardGameSettings.prefix} {message}");
         }
 
-        [HarmonyPatch(typeof(ResourcesPrefabManager), nameof(ResourcesPrefabManager.Load))]
-        public class ResourcesPrefabManager_Load
-        {
-            static void Postfix(ResourcesPrefabManager __instance)
-            {
-#if DEBUG
-                SL.Log($"{OutwardGameSettings.prefix} ResourcesPrefabManager@Load called!");
-#endif
-                try
-                {
-                    EnchantmentsHelper.FixFilterRecipe();
-                    EnemyEquipmentManager.Instance.Init();
-                    if (OutwardGameSettings.Instance != null)
-                    {
-                        OutwardGameSettings.Instance.CustomWaveCatalog = new global::OutwardGameSettings.Utility.Enemies.CustomWaves.Services.CustomWaveCatalog();
-                        OutwardGameSettings.Instance.CustomWaveCatalog.Reload();
-                    }
-                    EnemyWaveManager.Instance.Init();
-                }
-                catch(Exception ex)
-                {
-                    LogMessage($"ResourcesPrefabManager@Load error: \"{ex.Message}\"");
-                }
-            }
-        }
     }
 }

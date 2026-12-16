@@ -9,7 +9,7 @@ namespace OutwardGameSettings.Utility.Enemies.CustomWaves.Services
 {
     public sealed class SlCharacterPrototypeResolver
     {
-        private readonly Dictionary<string, CachedPrototype> _fileCache = new Dictionary<string, CachedPrototype>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, SlCharacterCachedPrototype> _fileCache = new Dictionary<string, SlCharacterCachedPrototype>(StringComparer.OrdinalIgnoreCase);
         private readonly object _sync = new object();
 
         public bool TryResolve(CustomWaveCharacterDefinition definition, out SL_Character prototype, out string error)
@@ -88,7 +88,7 @@ namespace OutwardGameSettings.Utility.Enemies.CustomWaves.Services
 
             lock (_sync)
             {
-                if (_fileCache.TryGetValue(fullPath, out CachedPrototype cached)
+                if (_fileCache.TryGetValue(fullPath, out SlCharacterCachedPrototype cached)
                     && cached != null
                     && cached.MtimeUtc == mtimeUtc
                     && cached.Prototype != null)
@@ -119,7 +119,7 @@ namespace OutwardGameSettings.Utility.Enemies.CustomWaves.Services
 
             lock (_sync)
             {
-                _fileCache[fullPath] = new CachedPrototype
+                _fileCache[fullPath] = new SlCharacterCachedPrototype
                 {
                     MtimeUtc = mtimeUtc,
                     Prototype = cachedClone
@@ -185,12 +185,6 @@ namespace OutwardGameSettings.Utility.Enemies.CustomWaves.Services
                 prototype.UID = fallbackUid ?? string.Empty;
 
             prototype.SceneToSpawn = string.Empty;
-        }
-
-        private sealed class CachedPrototype
-        {
-            public DateTime MtimeUtc;
-            public SL_Character Prototype;
         }
     }
 }
