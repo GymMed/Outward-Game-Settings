@@ -20,6 +20,52 @@
 
 This Outward mod allows you to change the way game works.
 
+<details>
+    <summary><strong>What's new in 1.3.0 (highlights)</strong></summary>
+
+- **Foggy Spirits atmosphere overhaul:** living fog that thickens/clears over in-game time, with denser distance mist, optional depth blur, and optional region-tinted fog colors.
+- **Smoother season flow:** smoother transitions between custom seasons (including into/out of Foggy Spirits) and configurable season timers.
+- **More encounter variety:** custom SL character waves (from OGS/SL packs), wave weights, and a DEBUG key to cycle/spawn custom waves.
+- **More loot variety:** new custom Bandit and Ghost loot tables.
+- **Quality-of-life/config:** live fog config apply, apply-now action, and global reset-to-defaults maintenance option.
+
+<details>
+    <summary>Foggy Spirits fog details (regions, colors, blending)</summary>
+
+**How it works**
+- Fog density changes over in-game time (not instant pop-in), including after sleep/time jumps.
+- Foggy Spirits uses distance fog + sky occlusion so far terrain/sky can fade into mist while nearby play space stays readable.
+- Optional depth blur softens distant fog more than near/player space (camera-distance aware).
+- When seasons change (including abrupt time/season changes), fog/blur/sky visuals blend smoothly over in-game minutes instead of snapping.
+
+**Area tint colors (optional)**
+- Config: `Fog Quality - Custom Seasons > EnableFoggySpiritsAreaFogColors` (default: `true`).
+- Tints apply only during **Foggy Spirits**. The game picks a palette based on the **current region** and blends mist color smoothly during fog transitions.
+- Blending detail: when a new fog tint target is chosen, color transitions from the *currently displayed* fog color to the new target (no sudden snap). The **Default** mist palette is always included, so regional tints blend with normal fog instead of fully replacing it.
+
+**Current region palettes**
+| Region / Area | Possible Foggy Spirits tint palettes |
+|---|---|
+| Hallowed Marsh, Monsoon | Default mist, Marsh Green |
+| Chersonese (Cierzo Village/Cierzo Outside), Harmattan, Antique Plateau | Default mist, Purple-Blue, Dark Red |
+| Abrassar, Levant, Abrassar dungeons | Default mist, Sand Orange, Sand Yellow |
+| Enmerkar Forest (Berg/Emercar) | Default mist, Cyan-Sky, Soft Pink |
+| Caldera, New Sirocco | Default mist, Caldera Red, Ash Black |
+| Other areas | Default mist (no extra regional tint yet) |
+
+**Fog settings**
+- BepInEx config sections: `Fog Quality - Core`, `Fog Quality - Custom Seasons`, `Fog Quality - Blur`, `Fog Quality - Debug`.
+- Use `Fog Quality - Core > ApplyFogSettingsNow` to apply edits immediately.
+- Use `Maintenance > ResetAllConfigsToDefaults` if you want to return all mod configs to defaults.
+
+<div align="center">
+  <img src="https://raw.githubusercontent.com/GymMed/Outward-Game-Settings/refs/heads/main/preview/images/dense-fog.png" alt="Foggy Spirits dense fog" width="49%"/>
+  <img src="https://raw.githubusercontent.com/GymMed/Outward-Game-Settings/refs/heads/main/preview/images/fog-clears-up.png" alt="Foggy Spirits fog clearing" width="49%"/>
+</div>
+
+</details>
+</details>
+
 ## Available Settings
 
 <details>
@@ -95,7 +141,7 @@ Spawns random faction groups that start fighting. Only appears in open world.<br
 <details>
     <summary>Ambush Scenario</summary>
 
-Spawns a random faction group. This is the only combat scenario that can happen in towns, and town ambush checks roll between 04:00 and 20:00.<br>
+Spawns a random faction group. This is the only combat scenario that can happen in towns, and town ambush checks roll at night (20:00-04:00).<br>
 ![Picture](https://raw.githubusercontent.com/GymMed/Outward-Game-Settings/refs/heads/complex/preview/images/ambush.png)
 
 </details>
@@ -111,8 +157,29 @@ Spawns random faction enemy.<br>
 <details>
     <summary>Enemy Factions</summary>
 
-There are total of 4 factions that can spawn and fight. Troglodytes, Bandits,
+There are 4 built-in factions that can spawn and fight: Troglodytes, Bandits,
 Ghosts and Skeletons. They can use skills.
+
+You can also add your own custom SL_Character waves (see "Custom SL Character Waves" below).
+
+</details>
+
+<details>
+    <summary>Wave Chances (Weights)</summary>
+
+You can change how often each built-in wave type appears.
+
+Config section: `EnemyWaves` in `BepInEx\config\gymmed.outward_game_settings.cfg`
+
+- `UseWeightedWaveSelection` - Use weights instead of equal chances.
+- `BanditsWaveWeight` (default: `12.5`)
+- `TroglodytesWaveWeight` (default: `25`)
+- `SkeletonsWaveWeight` (default: `25`)
+- `GhostsWaveWeight` (default: `25`)
+
+The numbers do not need to add up to 100. Bigger number = more common. `0` disables that wave.
+
+Custom waves you create have their own `Weight` in `CustomWaveCharacters.xml` (see "Custom SL Character Waves" below).
 
 </details>
 
@@ -161,7 +228,7 @@ _Controls how spawned enemies are restored and how dead enemy lootables are kept
 <details>
     <summary>Faction Loot Tables</summary>
 
-_Custom drop tables currently apply to Troglodytes and Skeletons when `IncludeEnemyDropTables` is enabled. Weapons are handled by weapon-drop rules/policy, not by guaranteed weapon entries in these tables._
+_Custom drop tables apply to Troglodytes, Skeletons, Bandits, and Ghosts when `IncludeEnemyDropTables` is enabled. Weapons are handled by weapon-drop rules/policy, not by guaranteed weapon entries in these tables. `ExcludeSilverFromDropTables` removes silver entries from these tables._
 
 <details>
     <summary>Troglodytes</summary>
@@ -191,18 +258,116 @@ _Custom drop tables currently apply to Troglodytes and Skeletons when `IncludeEn
 <details>
     <summary>Bandits</summary>
 
-Bandits do not currently have a custom faction drop table. Their loot follows normal game/template behavior, while equipped weapon drops follow the weapon-drop rules above.
+| Enemy Type | Guaranteed Drops | Random Drops / Notes |
+|---|---|---|
+| Bandit (Lieutenant-style table) | - | 2-3 rolls (no no-drop): Bandages 5.43%, Linen Cloth (1-3) 16.3%, Travel Ration 10.87%, Waterskin 1.09%, Jerky 8.15%, Dry Mushroom Bar 8.15%, Bread 8.15%, Salt 8.15%, Antidote 4.35%, Scavenger Mask 1.63%, Scavenger Coat 1.63%, Scavenger Boots 1.63%, Padded Armor 1.63%, Padded Helm 1.63%, Padded Boots 1.63%, Tripwire Trap 4.35%, Spikes – Iron 4.35%, Silver (4-6) 10.87%. Equipped weapon drops are handled by weapon-drop rules/policy. |
 
 </details>
 
 <details>
     <summary>Ghosts</summary>
 
-Ghosts do not currently have a custom faction drop table. Their loot follows normal game/template behavior. Ghosts do not drop their original hardcoded weapons, and legacy-weapon drop settings can still control legacy weapon drops by faction policy.
+| Variant (one random per spawn) | Guaranteed Drops | Random Drops / Notes |
+|---|---|---|
+| Purple Ghost | - | 1 roll: Ghost's Eye 40%, Mana Stone 40%, Blue Sand 8%, Small Sapphire 12%. |
+| Red Ghost (mana/relics, no Ghost Eyes) | - | 1 roll: Mana Stone 47.62%, Blue Sand 14.29%, Medium Ruby 14.29%, Occult Remains 23.81%. |
+| Red Ghost (varnishes, no Ghost Eyes) | - | 1 roll, 42.86% no-drop: Dark Varnish 14.29%, Bolt Varnish 14.29%, Fire Varnish 14.29%, Ice Varnish 14.29%. |
+
+Ghosts do not drop their original hardcoded weapons. Legacy-weapon drop settings can still control legacy weapon drops by faction policy.
 
 </details>
 
 </details>
+
+</details>
+
+<details>
+    <summary>Custom SL Character Waves (Your Own Waves)</summary>
+
+You can create your own wave types with your own `SL_Character` enemies.
+
+This works with:
+- normal SideLoader `SL_Character` XML files
+- characters from other SL packs/mods (by UID)
+- `SL_Character` derived classes from SideLoader Expansion Pack (SEP) *(SEP is optional, not required)*
+
+You can create **multiple waves** (for example: "Mage Wave", "Warrior Wave").
+
+### Easy setup (recommended)
+
+1. Start the game once with Outward Game Settings installed.
+2. Open this file:
+   `BepInEx\config\OutwardGameSettings\CustomWaveCharacters.xml`
+   (OGS creates an example file automatically if it does not exist.)
+3. Add your own wave. Example:
+
+```xml
+<CustomWaveManifest>
+  <Waves>
+    <CustomWaveDefinition Id="MyMagesWave"
+                          Enabled="true"
+                          Weight="12.5"
+                          MinEnemies="2"
+                          MaxEnemies="2"
+                          MinRadiusSpawn="20"
+                          MaxRadiusSpawn="40"
+                          NotificationMessage="Mages are ambushing!"
+                          EnemyNamePrefix="Mage Ambusher">
+      <Characters>
+        <CustomWaveCharacterDefinition Id="mage_1"
+                                       Enabled="true"
+                                       Weight="1"
+                                       SourceType="RegisteredUid">
+          <SourceUid>PUT_SL_CHARACTER_UID_HERE</SourceUid>
+          <Name>Mage</Name>
+        </CustomWaveCharacterDefinition>
+      </Characters>
+    </CustomWaveDefinition>
+  </Waves>
+</CustomWaveManifest>
+```
+
+4. Save the file and restart the game.
+
+### What the settings mean (simple)
+
+- `Weight` (on wave) = how often this wave appears.
+- `MinEnemies` / `MaxEnemies` = how many enemies spawn in this wave.
+  - same number = predictable count (example: `2` and `2`)
+  - different numbers = random count in that range
+- `MinRadiusSpawn` / `MaxRadiusSpawn` = how far from you enemies can spawn.
+- `Weight` (on character) = if a wave has multiple characters, this controls which one is picked more often.
+
+### Where to get characters from
+
+#### Option A: Use UID from another SL pack/mod (easy with SEP packs)
+
+- Set `SourceType="RegisteredUid"`
+- Put the SL_Character UID in `<SourceUid>...</SourceUid>`
+
+#### Option B: Put SL_Character XML file in OGS SideLoader folder
+
+1. Put your `.xml` file into:
+   `BepInEx\plugins\OutwardGameSettings\SideLoader\Characters\`
+   (create the `Characters` folder if it does not exist)
+2. Use it in manifest like this:
+
+```xml
+<CustomWaveCharacterDefinition Id="warrior_1" Enabled="true" Weight="1" SourceType="File">
+  <SourceFile>MyWarrior.xml</SourceFile>
+  <Name>Warrior</Name>
+</CustomWaveCharacterDefinition>
+```
+
+You can use both UID and file sources in the same wave or in different waves.
+
+### Important notes
+
+- OGS gives each spawned copy a new unique ID, so copies do not collide.
+- OGS keeps the original SL_Character behavior (AI/stats/items/visuals) as much as possible. This helps custom/SEP characters work.
+- If you use file source, editing the file changes future spawns.
+- If you use UID source from another mod, that mod owns the character template.
+- DEBUG builds include a `Spawn Custom SL Wave` keybinding to cycle/spawn configured custom SL waves for testing.
 
 </details>
 
@@ -222,10 +387,21 @@ Adds winter to other regions.
 <details>
     <summary>Foggy spirits</summary>
 
-Cloudy mist season that makes very hard to navigate and each hour changes
-the fog density.
+Cloudy mist season that makes navigation harder. Fog density changes over in-game time (smooth thickening/clearing), can tint by region, and can use optional depth blur for distant mist. Season/fog visuals transition smoothly (including when weather/season changes).
+
+<details>
+    <summary>Foggy Spirits details</summary>
+
+- Fog thickens and clears gradually during the season (hourly/game-time driven), including after sleep/time jumps.
+- Distance fog and sky occlusion can hide far terrain/sky for immersion, while nearby space stays readable.
+- Optional regional fog tints (Foggy Spirits only): Marsh/Monsoon green; Chersonese/Harmattan/Antique Plateau purple-blue + dark red; Abrassar/Levant sand orange + sand yellow; Enmerkar Forest (Berg/Emercar) cyan-sky + soft pink; Caldera/New Sirocco caldera red + ash black. Default mist is always included so tints blend naturally.
+- Optional depth blur adds atmosphere to distant fog (configurable in `Fog Quality - Blur`).
+- Configs: `Fog Quality - Core/Custom Seasons/Blur/Debug`, `ApplyFogSettingsNow`, and `Maintenance.ResetAllConfigsToDefaults`.
+
+</details>
 <br>
 ![Picture](https://raw.githubusercontent.com/GymMed/Outward-Game-Settings/refs/heads/complex/preview/images/foggy-spirits.png)
+![Picture](https://raw.githubusercontent.com/GymMed/Outward-Game-Settings/refs/heads/complex/preview/images/default-color-fog.png)
 </details>
 
 <details>
@@ -258,7 +434,7 @@ Enemy scenarios (War, Ambush, Wanderer) are checked as in-game time passes. Even
 - Each event type has its own chance and timing window.
 - If an event does not happen, its chance builds up for the next check.
 - When an event triggers, its buildup resets.
-- Location matters: wars happen in open world, ambushes can happen in towns (outside the late-night window), and wanderers can appear in eligible areas.
+- Location matters: wars happen in open world, ambushes can happen in towns (at night, 20:00-04:00), and wanderers can appear in eligible areas.
 - You can disable enemy scenario spawns in towns/cities in config (enabled by default).
 
 </details>
@@ -271,7 +447,7 @@ Enemy scenarios (War, Ambush, Wanderer) are checked as in-game time passes. Even
 - **Per-check chance conversion:** The configured cycle chance is converted into a base hourly chance so that repeated hourly checks produce the intended probability over the full cycle.
 - **Pity accumulator:** Every hourly check adds the base hourly chance to that event’s accumulator (clamped so it never exceeds certainty). A random roll is compared against the accumulator. On success, the event fires and the accumulator resets; on failure, the accumulator remains and increases future odds.
 - **Skipped-time simulation:** If game time jumps or hours are missed (sleep/travel/time changes), the system simulates passed hours by increasing accumulators without spawning events for those missed checks. This keeps event probability fair over time.
-- **Location/time rules:** Town/city areas do not trigger wars. In towns/cities, ambush checks are only rolled during 04:00–20:00; during 20:00–04:00 the ambush chance is only accumulated. Open-world areas can roll War, Ambush, and Wanderer. Other non-town areas roll Ambush and Wanderer. Town/city scenario spawns can be disabled with `AllowEnemyScenariosInTowns` (Enemies config, enabled by default).
+- **Location/time rules:** Town/city areas do not trigger wars. In towns/cities, ambush checks are only rolled at night (20:00–04:00); during 04:00–20:00 the ambush chance is only accumulated. Open-world areas can roll War, Ambush, and Wanderer. Other non-town areas roll Ambush and Wanderer. Town/city scenario spawns can be disabled with `AllowEnemyScenariosInTowns` (Enemies config, enabled by default).
 - **Event effects:** War spawns multiple random enemy waves and broadcasts a global notification. Ambush spawns a random faction wave (bandits in town ambushes) with optional notification. Wanderer spawns a single random wanderer enemy.
 
 </details>
@@ -299,8 +475,8 @@ Scenario enemies can be equipped based on your party’s wealth, making early en
 - **Gold/silver wealth calculation:** The party budget is calculated by summing `Inventory.TotalValue` for every player currently in the lobby. This gives a single party wealth number used as the equipment budget reference.
 - **Equipment budgeting:** When spawning scenario enemies, the mod uses that party wealth budget to pick gear. Weapons, armor, and bags are selected from available equipment pools within price constraints, aiming to fit the budget while avoiding over-equipping poor parties.
 - **Fairness goal:** The system is designed to smooth early-game difficulty spikes from random scenarios by aligning enemy gear quality with party progression/resources.
-- **Config control:** `ScaleScenarioEnemiesPower` in the `Enemies` config section enables/disables party-wealth-based gear scaling for scenario enemies.
-- **World enemy scaling:** Separate config options (`HasScalingEnemies`, `MinimumScaleEnemy`, `MaximumScaleEnemy`) control default world enemy scaling behavior. This is distinct from scenario enemy party-wealth gear budgeting.
+- **Config control:** `ScaleScenarioEnemiesPower` in the `Enemies` config section enables/disables party-wealth-based gear scaling for scenario enemies (gear/power, not size).
+- **Enemy size scaling:** Separate config options (`HasScalingEnemies`, `MinimumScaleEnemy`, `MaximumScaleEnemy`) control random enemy size scaling (size only). This is different from party-wealth gear scaling.
 
 </details>
 

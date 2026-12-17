@@ -168,6 +168,13 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
                     list.Add(new FogColorPalette("AshBlack", 0.04f, 0.04f, 0.05f));
                     break;
 
+                case AreaManager.AreaEnum.Berg:
+                case AreaManager.AreaEnum.Emercar:
+                    // Enmerkar Forest / Berg: cool sky tint mixed with soft spirit pink.
+                    list.Add(new FogColorPalette("CyanSky", 0.35f, 0.78f, 0.98f));
+                    list.Add(new FogColorPalette("Pink", 0.96f, 0.55f, 0.78f));
+                    break;
+
                 default:
                     break;
             }
