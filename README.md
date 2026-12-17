@@ -116,7 +116,7 @@ After all weapon-based skills are learned, you will be able to learn certain mon
 The chance is set in percent and supports decimals, for example `0.5` for 0.5%. Config setting: `LearnSkillOnKillChance`<br>
 
 <div align="center">
-	<img src="https://raw.githubusercontent.com/GymMed/Outward-Game-Settings/refs/heads/complex/preview/gifs/SkillReceived.gif" width="640"/>
+	<video src="https://github.com/user-attachments/assets/c6b0edc4-ffec-45fb-86ff-a6d428a12d97" width="640" controls></video>
 </div>
 
 </details>
