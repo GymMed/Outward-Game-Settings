@@ -59,8 +59,8 @@ This Outward mod allows you to change the way game works.
 - Use `Maintenance > ResetAllConfigsToDefaults` if you want to return all mod configs to defaults.
 
 <div align="center">
-  <img src="https://raw.githubusercontent.com/GymMed/Outward-Game-Settings/refs/heads/main/preview/images/dense-fog.png" alt="Foggy Spirits dense fog" width="49%"/>
-  <img src="https://raw.githubusercontent.com/GymMed/Outward-Game-Settings/refs/heads/main/preview/images/fog-clears-up.png" alt="Foggy Spirits fog clearing" width="49%"/>
+  <img src="https://raw.githubusercontent.com/GymMed/Outward-Game-Settings/refs/heads/complex/preview/images/dense-fog.png" alt="Foggy Spirits dense fog" width="49%"/>
+  <img src="https://raw.githubusercontent.com/GymMed/Outward-Game-Settings/refs/heads/complex/preview/images/fog-clears-up.png" alt="Foggy Spirits fog clearing" width="49%"/>
 </div>
 
 </details>
