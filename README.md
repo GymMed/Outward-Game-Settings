@@ -400,6 +400,7 @@ Cloudy mist season that makes navigation harder. Fog density changes over in-gam
 
 </details>
 <br>
+
 ![Picture](https://raw.githubusercontent.com/GymMed/Outward-Game-Settings/refs/heads/complex/preview/images/foggy-spirits.png)
 ![Picture](https://raw.githubusercontent.com/GymMed/Outward-Game-Settings/refs/heads/complex/preview/images/default-color-fog.png)
 </details>
