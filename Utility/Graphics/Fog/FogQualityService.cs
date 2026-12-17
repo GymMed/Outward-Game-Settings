@@ -216,7 +216,7 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
                 }
 
 #if DEBUG
-                OutwardGameSettings.LogMessage($"[FogQuality][Config] ForceApplyNow model={context.Model} t={context.DynamicT:0.00} custom={context.IsCustomSeason} inScope={context.IsInScope}");
+                OutwardGameSettings.LogMessage($"[FogQuality][Config] ForceApplyNow model={context.Model} t={context.DynamicT:0.00} custom={context.IsCustomSeason} inScope={context.IsInScope} blur={context.BlurIntensity:0.00} focus={context.BlurFocusDistance:0.0} camDist={(context.HasCameraToCharacterDistance ? context.CameraToCharacterDistance : -1f):0.0} fogStart={context.DistanceFogStart:0.0} fogEnd={context.DistanceFogEnd:0.0} density={context.DistanceFogDensity:0.0000}");
 #endif
             }
             catch (System.Exception ex)

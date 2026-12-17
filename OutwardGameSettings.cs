@@ -35,7 +35,9 @@ namespace OutwardGameSettings
 #if DEBUG
         public const string Start_War = "Start War!";
         public const string Spawn_Wave = "Spawn Wave!";
+        public const string Spawn_Custom_Wave = "Spawn Custom SL Wave";
         public const string Clean_Dead_Bodies = "Clean Dead Bodies";
+        private static int _debugCustomWaveIndex = 0;
 #endif
 
         internal static ManualLogSource Log;
@@ -74,6 +76,7 @@ namespace OutwardGameSettings
 
             CustomKeybindings.AddAction(Start_War, KeybindingsCategory.CustomKeybindings, ControlType.Both);
             CustomKeybindings.AddAction(Spawn_Wave, KeybindingsCategory.CustomKeybindings, ControlType.Both);
+            CustomKeybindings.AddAction(Spawn_Custom_Wave, KeybindingsCategory.CustomKeybindings, ControlType.Both);
 
             foreach(string keyBinding in TestingKeyBindings.EnemiesKeyBindings)
             {
@@ -106,6 +109,11 @@ namespace OutwardGameSettings
             if (CustomKeybindings.GetKeyDown(Spawn_Wave))
             {
                 EnemyWaveManager.Instance.SpawnRandomWave(EnemyAmbushesConfigs.NotifyOnAmbush.Value);
+            }
+
+            if (CustomKeybindings.GetKeyDown(Spawn_Custom_Wave))
+            {
+                EnemyWaveManager.Instance.SpawnNextCustomWave(EnemyAmbushesConfigs.NotifyOnAmbush.Value, ref _debugCustomWaveIndex);
             }
 
             for (int currentKey = 0; currentKey < TestingKeyBindings.EnemiesKeyBindings.Length; currentKey++)

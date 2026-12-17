@@ -9,11 +9,11 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
 {
     /// <summary>
     /// Drives a depth-aware far-distance mist blur using PPv2 DepthOfField when available.
-    /// Falls back to disabling the old full-screen MistBlurEffect (never re-enables uniform blur).
+    /// Foggy-Spirits-only: non-Foggy contexts must fade/restore to baseline.
     /// </summary>
     public static class MistBlurTuner
     {
-        private static readonly Dictionary<int, DepthOfFieldMistBlurBaseline> _baselines = new Dictionary<int, DepthOfFieldMistBlurBaseline>();
+        private static readonly Dictionary<int, MistBlurCameraState> _states = new Dictionary<int, MistBlurCameraState>();
         private static Type _dofType;
         private static bool _dofTypeResolved;
 #if DEBUG
@@ -33,6 +33,10 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
 
                 Apply(character.CharacterCamera.CameraScript, context);
             }
+
+            // Deterministic cleanup: if blur is not allowed, ensure all known overrides are restored/fading.
+            if (!ShouldEnable(context))
+                RestorePendingOrActiveStates();
         }
 
         public static void Apply(Camera camera, FogApplyContext context)
@@ -40,36 +44,58 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             if (camera == null)
                 return;
 
-            DisableLegacyMistBlur(camera);
+            try
+            {
+                DisableLegacyMistBlur(camera);
 
-            object dof = GetDepthOfFieldSettings(camera, out string resolveReason);
-            if (dof == null)
+                int key = camera.GetInstanceID();
+                MistBlurCameraState state = GetOrCreateState(key, camera);
+                float dt = GetDeltaTime(state);
+                bool shouldEnable = ShouldEnable(context);
+
+                float targetIntensity = 0f;
+                if (shouldEnable)
+                {
+                    targetIntensity = Mathf.Clamp01(GetIntensity(context));
+                    float maxIntensity = Mathf.Clamp01(FogQualityConfigs.CustomSeasonMistBlurMaxIntensity?.Value ?? 0.7f);
+                    targetIntensity = Mathf.Min(targetIntensity, maxIntensity);
+                    shouldEnable = targetIntensity > 0.001f;
+                }
+
+                object dof = GetDepthOfFieldSettings(camera, out string resolveReason);
+
+                if (!shouldEnable)
+                {
+                    // Use blended target from season transition (game-minutes), or 0 when fully disabled.
+                    float blendedTarget = (context != null && context.HasResolvedVisualState) ? Mathf.Clamp01(context.BlurIntensity) : 0f;
+                    HandleDisable(state, camera, dof, dt, context, resolveReason, blendedTarget);
+                    return;
+                }
+
+                if (dof == null)
+                {
+                    // Cannot apply now; keep state for future frames (no reset).
+                    state.RestorePending = state.HasActiveOverride || state.RestorePending;
+#if DEBUG
+                    LogDof($"[FogQuality][Blur] unavailable (enable) cam='{SafeCameraName(camera)}' reason={resolveReason} hasOverride={state.HasActiveOverride} pending={state.RestorePending} season='{context?.Identity?.EffectiveCustomSeasonName}'");
+#endif
+                    return;
+                }
+
+                EnsureBaseline(state, dof);
+
+                float rampSpeed = 1.5f;
+                state.CurrentIntensity = Mathf.MoveTowards(state.CurrentIntensity, targetIntensity, rampSpeed * dt);
+                ApplyDof(dof, baseline: state.Baseline, intensity: state.CurrentIntensity, context: context);
+                state.HasActiveOverride = true;
+                state.RestorePending = false;
+            }
+            catch (Exception ex)
             {
 #if DEBUG
-                LogDof($"[FogQuality][Blur] unavailable: {resolveReason}");
+                LogDof($"[FogQuality][Blur] Apply exception: {ex.Message}");
 #endif
-                return;
             }
-
-            int key = camera.GetInstanceID();
-            if (!_baselines.TryGetValue(key, out DepthOfFieldMistBlurBaseline baseline))
-            {
-                baseline = CaptureBaseline(dof);
-                _baselines[key] = baseline;
-            }
-
-            // Resolver owns blur profile (low/high mid/far, cap). Tuner only applies DOF params.
-            float intensity = Mathf.Clamp01(GetIntensity(context));
-            float maxIntensity = Mathf.Clamp01(FogQualityConfigs.CustomSeasonMistBlurMaxIntensity?.Value ?? 0.7f);
-            intensity = Mathf.Min(intensity, maxIntensity);
-            bool shouldEnable = ShouldEnable(context) && intensity > 0.001f;
-            if (!shouldEnable)
-            {
-                Restore(dof, baseline);
-                return;
-            }
-
-            ApplyDof(dof, baseline, intensity, context);
         }
 
         public static void Disable(Camera camera)
@@ -77,15 +103,18 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             if (camera == null)
                 return;
 
-            DisableLegacyMistBlur(camera);
+            try
+            {
+                DisableLegacyMistBlur(camera);
 
-            object dof = GetDepthOfFieldSettings(camera, out _);
-            if (dof == null)
-                return;
+                int key = camera.GetInstanceID();
+                if (!_states.TryGetValue(key, out MistBlurCameraState state))
+                    return;
 
-            int key = camera.GetInstanceID();
-            if (_baselines.TryGetValue(key, out DepthOfFieldMistBlurBaseline baseline))
-                Restore(dof, baseline);
+                state.RestorePending = state.HasActiveOverride || state.RestorePending || state.CurrentIntensity > 0.001f;
+                TryRestoreState(state);
+            }
+            catch { }
         }
 
         public static void DisableAllCharacterCameras()
@@ -103,9 +132,150 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             }
         }
 
+        public static void RestorePendingOrActiveStates()
+        {
+            if (_states.Count == 0)
+                return;
+
+            List<int> dead = null;
+            foreach (var kv in _states)
+            {
+                MistBlurCameraState state = kv.Value;
+                if (state == null)
+                {
+                    if (dead == null) dead = new List<int>();
+                    dead.Add(kv.Key);
+                    continue;
+                }
+
+                if (!state.HasActiveOverride && !state.RestorePending && state.CurrentIntensity <= 0.001f)
+                    continue;
+
+                if (!TryRestoreState(state))
+                {
+                    // Keep pending if camera/DOF temporarily unavailable.
+                    if (state.CameraRef == null || !state.CameraRef.TryGetTarget(out Camera cam) || cam == null)
+                    {
+                        if (dead == null) dead = new List<int>();
+                        dead.Add(kv.Key);
+                    }
+                }
+            }
+
+            if (dead != null)
+            {
+                for (int i = 0; i < dead.Count; i++)
+                    _states.Remove(dead[i]);
+            }
+        }
+
         internal static void RestoreAll()
         {
+            RestorePendingOrActiveStates();
             DisableAllCharacterCameras();
+        }
+
+        private static void HandleDisable(MistBlurCameraState state, Camera camera, object dof, float dt, FogApplyContext context, string resolveReason, float targetIntensity)
+        {
+            bool hadOverride = state.HasActiveOverride || state.RestorePending || state.CurrentIntensity > 0.001f;
+            if (!hadOverride && targetIntensity <= 0.001f)
+                return;
+
+            state.RestorePending = targetIntensity <= 0.001f;
+
+            if (dof == null)
+            {
+                // Do not reset intensity; retry restore next frame.
+#if DEBUG
+                LogDof($"[FogQuality][BlurScope] restore pending (no dof) cam='{SafeCameraName(camera)}' reason={resolveReason} prev={state.CurrentIntensity:0.00} target={targetIntensity:0.00} season='{context?.Identity?.EffectiveCustomSeasonName}' pendingFallback={context?.Identity?.IsPendingRestoreFallback}");
+#endif
+                return;
+            }
+
+            EnsureBaseline(state, dof);
+
+            float fadeSpeed = 0.8f;
+            state.CurrentIntensity = Mathf.MoveTowards(state.CurrentIntensity, Mathf.Clamp01(targetIntensity), fadeSpeed * dt);
+
+            if (state.CurrentIntensity <= 0.001f && targetIntensity <= 0.001f)
+            {
+                Restore(dof, state.Baseline);
+                state.CurrentIntensity = 0f;
+                state.HasActiveOverride = false;
+                state.RestorePending = false;
+#if DEBUG
+                LogDof($"[FogQuality][BlurScope] restored baseline cam='{SafeCameraName(camera)}' season='{context?.Identity?.EffectiveCustomSeasonName}' inScope={context?.IsInScope} custom={context?.IsCustomSeason} pendingFallback={context?.Identity?.IsPendingRestoreFallback}");
+#endif
+                return;
+            }
+
+            ApplyDof(dof, state.Baseline, state.CurrentIntensity, context);
+            state.HasActiveOverride = state.CurrentIntensity > 0.001f;
+#if DEBUG
+            LogDof($"[FogQuality][BlurScope] fading cam='{SafeCameraName(camera)}' current={state.CurrentIntensity:0.00} target={targetIntensity:0.00} season='{context?.Identity?.EffectiveCustomSeasonName}' pendingFallback={context?.Identity?.IsPendingRestoreFallback}");
+#endif
+        }
+
+        private static bool TryRestoreState(MistBlurCameraState state)
+        {
+            if (state == null)
+                return true;
+
+            Camera cam = null;
+            if (state.CameraRef != null)
+                state.CameraRef.TryGetTarget(out cam);
+
+            if (cam == null)
+                return false;
+
+            try
+            {
+                object dof = GetDepthOfFieldSettings(cam, out _);
+                if (dof == null)
+                {
+                    state.RestorePending = state.HasActiveOverride || state.CurrentIntensity > 0.001f;
+                    return false;
+                }
+
+                if (state.Baseline == null)
+                    state.Baseline = CaptureBaseline(dof);
+
+                Restore(dof, state.Baseline);
+                state.CurrentIntensity = 0f;
+                state.HasActiveOverride = false;
+                state.RestorePending = false;
+                return true;
+            }
+            catch
+            {
+                state.RestorePending = state.HasActiveOverride || state.CurrentIntensity > 0.001f;
+                return false;
+            }
+        }
+
+        private static MistBlurCameraState GetOrCreateState(int key, Camera camera)
+        {
+            if (!_states.TryGetValue(key, out MistBlurCameraState state) || state == null)
+            {
+                state = new MistBlurCameraState();
+                _states[key] = state;
+            }
+            state.CameraRef = new WeakReference<Camera>(camera);
+            return state;
+        }
+
+        private static float GetDeltaTime(MistBlurCameraState state)
+        {
+            float now = Time.realtimeSinceStartup;
+            float last = state.LastUpdateTime > 0f ? state.LastUpdateTime : now;
+            state.LastUpdateTime = now;
+            return Mathf.Clamp(now - last, 0f, 0.5f);
+        }
+
+        private static void EnsureBaseline(MistBlurCameraState state, object dof)
+        {
+            if (state.Baseline == null)
+                state.Baseline = CaptureBaseline(dof);
         }
 
         private static bool ShouldEnable(FogApplyContext context)
@@ -117,6 +287,10 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             if (!context.IsCustomSeason || !context.IsInScope)
                 return false;
             if (context.Model == CustomSeasonFogModel.Disabled)
+                return false;
+            if (context.CustomTuning == null || !context.CustomTuning.EnableMistBlur)
+                return false;
+            if (context.Identity == null || !string.Equals(context.Identity.EffectiveCustomSeasonName, Seasons.Custom.CustomSeasonRegistry.FoggySpirits.Name, StringComparison.Ordinal))
                 return false;
             if (context.Plan == null || !context.Plan.UseDistanceFog)
                 return false;
@@ -139,29 +313,27 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
         {
             try
             {
-                // Keep character sharp (focus = camera-to-character + offset), blur far distance strongly.
                 float focusDistance = (context != null && context.HasResolvedVisualState && context.BlurFocusDistance > 0.1f)
                     ? Mathf.Clamp(context.BlurFocusDistance, 0.1f, 200f)
                     : Mathf.Clamp(FogQualityConfigs.CustomSeasonMistBlurFocusDistance?.Value ?? 12f, 0.1f, 200f);
                 float blurAperture = Mathf.Clamp(FogQualityConfigs.CustomSeasonMistBlurAperture?.Value ?? 8.0f, 0.1f, 32f);
-                float maxFocalLength = Mathf.Clamp(FogQualityConfigs.CustomSeasonMistBlurFocalLength?.Value ?? 150f, 1f, 300f);
+                float fallbackFocal = Mathf.Clamp(FogQualityConfigs.CustomSeasonMistBlurFocalLength?.Value ?? 120f, 1f, 300f);
+                float focalLow = Mathf.Clamp(FogQualityConfigs.CustomSeasonMistBlurFocalLengthAtLowFog?.Value ?? 125f, 1f, 300f);
+                float focalHigh = Mathf.Clamp(FogQualityConfigs.CustomSeasonMistBlurFocalLengthAtHighFog?.Value ?? 120f, 1f, 300f);
                 int kernelSize = Mathf.Clamp(FogQualityConfigs.CustomSeasonMistBlurKernelSize?.Value ?? 2, 0, 3);
+                float blurT = context != null ? Mathf.Clamp01(context.BlurT) : Mathf.Clamp01(intensity);
 
-                // Higher aperture = sharper/less blur. Keep near clear at low intensity, increase blur with intensity.
                 float aperture = Mathf.Lerp(32f, blurAperture, Mathf.Clamp01(intensity));
-                float focalLength = Mathf.Lerp(1f, maxFocalLength, Mathf.Clamp01(intensity));
+                float focalLength = Mathf.Lerp(focalLow, focalHigh, blurT);
+                if (FogQualityConfigs.CustomSeasonMistBlurFocalLengthAtLowFog == null && FogQualityConfigs.CustomSeasonMistBlurFocalLengthAtHighFog == null)
+                    focalLength = fallbackFocal;
 
-                // PostProcessEffectSettings: "active" is a plain bool property; "enabled" is a BoolParameter.
                 SetMemberValue(dof, "active", true);
                 SetParameterBool(dof, "enabled", true, true);
                 SetParameterFloat(dof, "focusDistance", focusDistance, true);
                 SetParameterFloat(dof, "aperture", aperture, true);
                 SetParameterFloat(dof, "focalLength", focalLength, true);
                 SetParameterEnumInt(dof, "kernelSize", kernelSize, true);
-
-#if DEBUG
-                LogDof($"[FogQuality][Blur] applied intensity={intensity:0.00} focus={focusDistance:0.0} aperture={aperture:0.00} focal={focalLength:0.0} kernel={kernelSize} t={(context!=null?context.DynamicT: -1f):0.00}");
-#endif
             }
             catch (Exception ex)
             {
@@ -261,23 +433,36 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             if (_dofTypeResolved)
                 return _dofType;
             _dofTypeResolved = true;
-            _dofType = Type.GetType("UnityEngine.Rendering.PostProcessing.DepthOfField, Unity.Postprocessing.Runtime");
-            return _dofType;
+
+            try
+            {
+                Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
+                for (int i = 0; i < assemblies.Length; i++)
+                {
+                    Type t = assemblies[i].GetType("UnityEngine.Rendering.PostProcessing.DepthOfField", false);
+                    if (t != null)
+                    {
+                        _dofType = t;
+                        return _dofType;
+                    }
+                }
+            }
+            catch { }
+
+            return null;
         }
 
-        private static MethodInfo FindGenericMethod(Type type, string name, Type genericArg)
+        private static MethodInfo FindGenericMethod(Type type, string methodName, Type genericArg)
         {
             MethodInfo[] methods = type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             for (int i = 0; i < methods.Length; i++)
             {
                 MethodInfo m = methods[i];
-                if (m.Name != name || !m.IsGenericMethodDefinition)
-                    continue;
-                ParameterInfo[] ps = m.GetParameters();
-                if (ps.Length != 0)
-                    continue;
-                try { return m.MakeGenericMethod(genericArg); }
-                catch { }
+                if (!string.Equals(m.Name, methodName, StringComparison.Ordinal)) continue;
+                if (!m.IsGenericMethodDefinition) continue;
+                ParameterInfo[] p = m.GetParameters();
+                if (p.Length != 0) continue;
+                return m.MakeGenericMethod(genericArg);
             }
             return null;
         }
@@ -288,91 +473,72 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             for (int i = 0; i < methods.Length; i++)
             {
                 MethodInfo m = methods[i];
-                if (m.Name != "TryGetSettings" || !m.IsGenericMethodDefinition)
-                    continue;
-                ParameterInfo[] ps = m.GetParameters();
-                if (ps.Length != 1 || !ps[0].IsOut)
-                    continue;
-                try { return m.MakeGenericMethod(genericArg); }
-                catch { }
+                if (!string.Equals(m.Name, "TryGetSettings", StringComparison.Ordinal)) continue;
+                if (!m.IsGenericMethodDefinition) continue;
+                ParameterInfo[] p = m.GetParameters();
+                if (p.Length != 1 || !p[0].IsOut) continue;
+                return m.MakeGenericMethod(genericArg);
             }
             return null;
         }
 
-        private static void DisableLegacyMistBlur(Camera camera)
-        {
-            try
-            {
-                MistBlurEffect effect = camera.GetComponent<MistBlurEffect>();
-                if (effect != null)
-                    effect.Enabled = false;
-            }
-            catch
-            {
-            }
-        }
-
-        private static void CaptureFloat(object settings, string fieldName, out float value, out bool overrideState)
-        {
-            value = 0f;
-            overrideState = false;
-            object param = GetMemberValue(settings, fieldName);
-            if (param == null) return;
-            value = ToFloat(GetMemberValue(param, "value"), value);
-            overrideState = ToBool(GetMemberValue(param, "overrideState"), false);
-        }
-
-        private static void CaptureEnumInt(object settings, string fieldName, out int value, out bool overrideState)
-        {
-            value = 0;
-            overrideState = false;
-            object param = GetMemberValue(settings, fieldName);
-            if (param == null) return;
-            object raw = GetMemberValue(param, "value");
-            if (raw != null) value = (int)raw;
-            overrideState = ToBool(GetMemberValue(param, "overrideState"), false);
-        }
-
-        private static void CaptureBoolParameter(object settings, string fieldName, out bool value, out bool overrideState)
+        private static void CaptureBoolParameter(object settings, string parameterName, out bool value, out bool overrideState)
         {
             value = false;
             overrideState = false;
-            object param = GetMemberValue(settings, fieldName);
-            if (param == null)
-            {
-                value = ToBool(GetMemberValue(settings, fieldName), false);
-                return;
-            }
+            object param = GetMemberValue(settings, parameterName);
+            if (param == null) return;
             value = ToBool(GetMemberValue(param, "value"), false);
             overrideState = ToBool(GetMemberValue(param, "overrideState"), false);
         }
 
-        private static void SetParameterFloat(object settings, string fieldName, float value, bool overrideState)
+        private static void CaptureFloat(object settings, string parameterName, out float value, out bool overrideState)
         {
-            object param = GetMemberValue(settings, fieldName);
+            value = 0f;
+            overrideState = false;
+            object param = GetMemberValue(settings, parameterName);
+            if (param == null) return;
+            value = ToFloat(GetMemberValue(param, "value"), 0f);
+            overrideState = ToBool(GetMemberValue(param, "overrideState"), false);
+        }
+
+        private static void CaptureEnumInt(object settings, string parameterName, out int value, out bool overrideState)
+        {
+            value = 0;
+            overrideState = false;
+            object param = GetMemberValue(settings, parameterName);
+            if (param == null) return;
+            object raw = GetMemberValue(param, "value");
+            value = raw != null ? (int)raw : 0;
+            overrideState = ToBool(GetMemberValue(param, "overrideState"), false);
+        }
+
+        private static void SetParameterBool(object settings, string parameterName, bool value, bool overrideState)
+        {
+            object param = GetMemberValue(settings, parameterName);
             if (param == null) return;
             SetMemberValue(param, "value", value);
             SetMemberValue(param, "overrideState", overrideState);
         }
 
-        private static void SetParameterEnumInt(object settings, string fieldName, int value, bool overrideState)
+        private static void SetParameterFloat(object settings, string parameterName, float value, bool overrideState)
         {
-            object param = GetMemberValue(settings, fieldName);
+            object param = GetMemberValue(settings, parameterName);
             if (param == null) return;
-            object current = GetMemberValue(param, "value");
-            if (current != null)
+            SetMemberValue(param, "value", value);
+            SetMemberValue(param, "overrideState", overrideState);
+        }
+
+        private static void SetParameterEnumInt(object settings, string parameterName, int value, bool overrideState)
+        {
+            object param = GetMemberValue(settings, parameterName);
+            if (param == null) return;
+            object raw = GetMemberValue(param, "value");
+            if (raw != null)
             {
-                object enumValue = Enum.ToObject(current.GetType(), value);
+                object enumValue = Enum.ToObject(raw.GetType(), value);
                 SetMemberValue(param, "value", enumValue);
             }
-            SetMemberValue(param, "overrideState", overrideState);
-        }
-
-        private static void SetParameterBool(object settings, string fieldName, bool value, bool overrideState)
-        {
-            object param = GetMemberValue(settings, fieldName);
-            if (param == null) return;
-            SetMemberValue(param, "value", value);
             SetMemberValue(param, "overrideState", overrideState);
         }
 
@@ -381,9 +547,11 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             if (obj == null) return null;
             Type t = obj.GetType();
             PropertyInfo p = t.GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            if (p != null && p.CanRead) return p.GetValue(obj, null);
+            if (p != null && p.CanRead)
+                return p.GetValue(obj, null);
             FieldInfo f = t.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            if (f != null) return f.GetValue(obj);
+            if (f != null)
+                return f.GetValue(obj);
             return null;
         }
 
@@ -416,6 +584,27 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
         {
             if (value is bool b) return b;
             return fallback;
+        }
+
+        private static string SafeCameraName(Camera camera)
+        {
+            try { return camera != null ? camera.name : "(null)"; }
+            catch { return "(destroyed)"; }
+        }
+
+        private static void DisableLegacyMistBlur(Camera camera)
+        {
+            try
+            {
+                MistBlurEffect[] effects = camera.GetComponentsInChildren<MistBlurEffect>(true);
+                if (effects == null) return;
+                for (int i = 0; i < effects.Length; i++)
+                {
+                    if (effects[i] != null && effects[i].enabled)
+                        effects[i].enabled = false;
+                }
+            }
+            catch { }
         }
 
 #if DEBUG

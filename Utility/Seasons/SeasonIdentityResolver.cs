@@ -31,6 +31,24 @@ namespace OutwardGameSettings.Utility.Seasons
                 };
             }
 
+            // Prefer current index when it already resolves to a custom season (prevents stale pending-restore blur/fog lock).
+            if (env != null)
+            {
+                string byIndex = ResolveCustomNameByIndex(env.CurrentSeasonIndex);
+                if (!string.IsNullOrEmpty(byIndex))
+                {
+                    return new SeasonIdentityContext
+                    {
+                        ReportedSeason = reported,
+                        EffectiveSeason = GetSeasonByIndex(env, env.CurrentSeasonIndex) ?? reported,
+                        EffectiveCustomSeasonName = byIndex,
+                        EffectiveSeasonIndex = env.CurrentSeasonIndex,
+                        IsCustomSeason = true,
+                        IsPendingRestoreFallback = reportedName == null
+                    };
+                }
+            }
+
             SeasonsManager sm = SeasonsManager.Instance;
             if (sm != null && (!sm.HasAddedTempSeasonIndex || sm.HasPendingSeasonRestore))
             {
@@ -45,24 +63,6 @@ namespace OutwardGameSettings.Utility.Seasons
                         EffectiveSeasonIndex = sm.TempSeasonIndex,
                         IsCustomSeason = true,
                         IsPendingRestoreFallback = true
-                    };
-                }
-            }
-
-            // Also handle case where index is already custom but CurrentSeason getter returned fallback unexpectedly.
-            if (env != null)
-            {
-                string byIndex = ResolveCustomNameByIndex(env.CurrentSeasonIndex);
-                if (!string.IsNullOrEmpty(byIndex))
-                {
-                    return new SeasonIdentityContext
-                    {
-                        ReportedSeason = reported,
-                        EffectiveSeason = GetSeasonByIndex(env, env.CurrentSeasonIndex) ?? reported,
-                        EffectiveCustomSeasonName = byIndex,
-                        EffectiveSeasonIndex = env.CurrentSeasonIndex,
-                        IsCustomSeason = true,
-                        IsPendingRestoreFallback = reportedName == null
                     };
                 }
             }

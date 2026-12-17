@@ -35,6 +35,8 @@ namespace OutwardGameSettings.BepInEx.Configs
         public static ConfigEntry<float> CustomSeasonMistBlurFocusOffsetFromCharacter;
         public static ConfigEntry<float> CustomSeasonMistBlurAperture;
         public static ConfigEntry<float> CustomSeasonMistBlurFocalLength;
+        public static ConfigEntry<float> CustomSeasonMistBlurFocalLengthAtLowFog;
+        public static ConfigEntry<float> CustomSeasonMistBlurFocalLengthAtHighFog;
         public static ConfigEntry<int> CustomSeasonMistBlurKernelSize;
         public static ConfigEntry<float> CustomSeasonMistBlurMaxIntensity;
         public static ConfigEntry<float> CustomSeasonMistBlurLowFogFarIntensity;
@@ -60,6 +62,7 @@ namespace OutwardGameSettings.BepInEx.Configs
         public static ConfigEntry<float> ItemHighlightFogIntensityMultiplier;
         public static ConfigEntry<bool> ItemHighlightHideUnmatchedInDenseFog;
         public static ConfigEntry<string> ApplyFogSettingsNow;
+        public static ConfigEntry<float> SeasonVisualTransitionGameMinutes;
         public static ConfigEntry<float> FoggySpiritsSkyRevealMaxT;
         public static ConfigEntry<float> FoggySpiritsSkyHideMinT;
         public static ConfigEntry<float> FoggySpiritsSkyTransitionSeconds;

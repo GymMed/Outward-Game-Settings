@@ -62,14 +62,33 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             if (context == null || !context.IsCustomSeason || !context.IsInScope)
                 return;
 
-            float fogT = Mathf.Clamp01(context.DynamicT);
+            float fogT = ResolveFogFactor(context);
             float minMul = Mathf.Clamp01(FogQualityConfigs.ItemHighlightFogIntensityMultiplier?.Value ?? 0.15f);
             float mul = Mathf.Lerp(1f, minMul, Smooth01(fogT));
             bool hideUnmatched = FogQualityConfigs.ItemHighlightHideUnmatchedInDenseFog == null || FogQualityConfigs.ItemHighlightHideUnmatchedInDenseFog.Value;
-            bool denseEnoughToHide = fogT >= 0.35f;
+            // Hide square renderers early in fog to prevent bright quads. (Still config-gated.)
+            bool denseEnoughToHide = fogT >= 0.10f;
             int matched = 0, unmatched = 0, hidden = 0;
             if (_mpb == null) _mpb = new MaterialPropertyBlock();
             ApplyToHighlight(highlight, state, mul, hideUnmatched, denseEnoughToHide, ref matched, ref unmatched, ref hidden);
+        }
+
+        private static float ResolveFogFactor(FogApplyContext context)
+        {
+            if (context == null) return 0f;
+            float t = Mathf.Clamp01(context.DynamicT);
+            if (context.HasResolvedVisualState)
+            {
+                float densityRef = 0.08f;
+                if (context.CustomTuning != null && context.CustomTuning.DistanceFogDensityAtMax > 0.0001f)
+                    densityRef = Mathf.Max(0.01f, context.CustomTuning.DistanceFogDensityAtMax);
+                float density = Mathf.Clamp01(context.DistanceFogDensity / densityRef);
+                float sky = Mathf.Clamp01(context.SkyFogginess);
+                float blur = Mathf.Clamp01(context.BlurIntensity);
+                float visual = Mathf.Max(density, Mathf.Max(sky * 0.5f, blur));
+                t = Mathf.Max(t, visual);
+            }
+            return Mathf.Clamp01(t);
         }
 
         private static void RestoreHighlightById(int id)
@@ -126,16 +145,24 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
 
             if (context == null || !context.IsCustomSeason || !context.IsInScope)
             {
+#if DEBUG
+                if (Time.realtimeSinceStartup - _lastDebugLog > 5f)
+                {
+                    _lastDebugLog = Time.realtimeSinceStartup;
+                    OutwardGameSettings.LogMessage($"[FogQuality][Highlight] skip outOfScope custom={context?.IsCustomSeason} inScope={context?.IsInScope} season='{context?.Identity?.EffectiveCustomSeasonName}'");
+                }
+#endif
                 RestoreRegistered();
                 return;
             }
 
-            float fogT = Mathf.Clamp01(context.DynamicT);
+            float fogT = ResolveFogFactor(context);
             float minMul = Mathf.Clamp01(FogQualityConfigs.ItemHighlightFogIntensityMultiplier?.Value ?? 0.15f);
             // Dimmer as fog gets denser. Use stronger curve so squares actually disappear in fog.
             float mul = Mathf.Lerp(1f, minMul, Smooth01(fogT));
             bool hideUnmatched = FogQualityConfigs.ItemHighlightHideUnmatchedInDenseFog == null || FogQualityConfigs.ItemHighlightHideUnmatchedInDenseFog.Value;
-            bool denseEnoughToHide = fogT >= 0.35f;
+            // Hide square renderers early in fog to prevent bright quads. (Still config-gated.)
+            bool denseEnoughToHide = fogT >= 0.10f;
 
             if (Time.realtimeSinceStartup - _lastCleanup > 10f)
             {
@@ -162,7 +189,7 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             if (Time.realtimeSinceStartup - _lastDebugLog > 5f)
             {
                 _lastDebugLog = Time.realtimeSinceStartup;
-                OutwardGameSettings.LogMessage($"[FogQuality][Highlight] registered={_states.Count} live={live} mul={mul:0.00} t={fogT:0.00} matchedR={matchedRenderers} unmatchedR={unmatchedRenderers} hiddenR={hiddenRenderers}");
+                OutwardGameSettings.LogMessage($"[FogQuality][Highlight] registered={_states.Count} live={live} mul={mul:0.00} fogFactor={fogT:0.00} dynamicT={(context != null ? context.DynamicT : -1f):0.00} denseHide={denseEnoughToHide} hideCfg={hideUnmatched} matchedR={matchedRenderers} unmatchedR={unmatchedRenderers} hiddenR={hiddenRenderers} season='{context.Identity?.EffectiveCustomSeasonName}'");
             }
 #endif
         }
@@ -242,25 +269,23 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
                             r.SetPropertyBlock(_mpb);
                     }
 
-                    // Primary renderer is controlled by vanilla InteractionHighlight.Update.
-                    // Never force its enabled state (prevents blink/hidden loot).
+                    // Keep highlight visible (user-facing). Soften/dim only; do not hide primary.
+                    // Hide fallback only for non-primary renderers that cannot be dimmed at all.
+                    bool isParticleRenderer = r is ParticleSystemRenderer;
+                    bool shouldHideFallback = (!isPrimary && hideUnmatched && denseEnoughToHide && !changed);
+
                     if (isPrimary)
                     {
+                        // Never take ownership of vanilla visibility for the main highlight.
+                        if (state.HiddenRenderersByFog.Contains(rid))
+                        {
+                            if (!r.enabled) r.enabled = true;
+                            state.HiddenRenderersByFog.Remove(rid);
+                        }
                         if (changed) matchedRenderers++;
                         else unmatchedRenderers++;
                         continue;
                     }
-
-                    // Non-primary visual renderers (extra quads/particles/light billboards): soften first.
-                    // If they cannot be softened enough in dense fog, hide only these fog-owned renderers.
-                    bool isParticleRenderer = r is ParticleSystemRenderer;
-                    bool shouldHideFallback = hideUnmatched && denseEnoughToHide && !changed;
-                    // Matched mesh quads can still read as hard "squares" in fog; hide non-primary quads when very dim.
-                    if (!shouldHideFallback && hideUnmatched && denseEnoughToHide && !isParticleRenderer && finalMul <= 0.20f)
-                        shouldHideFallback = true;
-                    // For particle renderers prefer softening; hide only when clearly dense/far and still not softened.
-                    if (isParticleRenderer)
-                        shouldHideFallback = hideUnmatched && denseEnoughToHide && !changed && finalMul <= 0.25f;
 
                     if (shouldHideFallback)
                     {

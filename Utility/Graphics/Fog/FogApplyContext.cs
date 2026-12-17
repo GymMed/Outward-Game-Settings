@@ -26,7 +26,10 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
         public float SkyboxFog { get; set; }
         public float SkyFogginess { get; set; }
         public float BlurIntensity { get; set; }
+        public float BlurT { get; set; }
         public float BlurFocusDistance { get; set; } = 12f;
+        public float CameraToCharacterDistance { get; set; }
+        public bool HasCameraToCharacterDistance { get; set; }
         public bool DenseMistDisablesScattering { get; set; }
 
         // Near-body mist layer (Hybrid/Scattering). Independent from far distance/skybox occlusion.

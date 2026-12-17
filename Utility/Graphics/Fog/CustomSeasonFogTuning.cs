@@ -39,5 +39,9 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
         public float NearBodyHeightFogHeight { get; set; } = 0f;
         public float NearBodyHeightFogDensityAtMin { get; set; } = 0f;
         public float NearBodyHeightFogDensityAtMax { get; set; } = 0.02f;
+
+        // Feature flags (season-specific).
+        public bool EnableMistBlur { get; set; }
+        public bool EnableSkyFogLock { get; set; }
     }
 }

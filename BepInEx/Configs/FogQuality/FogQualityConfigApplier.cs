@@ -31,7 +31,7 @@ namespace OutwardGameSettings.BepInEx.Configs.FogQuality
                     return;
                 }
 #if DEBUG
-                OutwardGameSettings.LogMessage($"[FogQuality][Config] changed {args.ChangedSetting.Definition.Section}.{args.ChangedSetting.Definition.Key}");
+                OutwardGameSettings.LogMessage($"[FogQuality][Config] changed {args.ChangedSetting.Definition.Section}.{args.ChangedSetting.Definition.Key}={args.ChangedSetting.BoxedValue}");
 #endif
                 RequestApply();
             };
@@ -63,6 +63,9 @@ namespace OutwardGameSettings.BepInEx.Configs.FogQuality
 
         public static void ApplyNow()
         {
+#if DEBUG
+            OutwardGameSettings.LogMessage("[FogQuality][Config] ApplyNow requested");
+#endif
             FogQualityService.ForceApplyNow();
         }
     }

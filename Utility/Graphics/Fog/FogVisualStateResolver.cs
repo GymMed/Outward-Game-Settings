@@ -12,6 +12,9 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
     /// </summary>
     public static class FogVisualStateResolver
     {
+#if DEBUG
+        private static float _lastCamDistLogTime;
+#endif
         public static void ApplyToContext(FogApplyContext context)
         {
             if (context == null)
@@ -32,7 +35,8 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             // Keep sky fog present during dynamic transitions (prevents "clear sky only when dynamic is on").
             float effectiveSkyT = Mathf.Max(skyT, Mathf.Clamp01(t) * 0.9f);
 
-            context.SkyFogLocked = FogQualityConfigs.CustomSeasonSkyFogLock == null || FogQualityConfigs.CustomSeasonSkyFogLock.Value;
+            bool allowSkyLock = tuning.EnableSkyFogLock && (FogQualityConfigs.CustomSeasonSkyFogLock == null || FogQualityConfigs.CustomSeasonSkyFogLock.Value);
+            context.SkyFogLocked = allowSkyLock;
             context.SkyOcclusionFloor = Mathf.Clamp01(FogQualityConfigs.FoggySpiritsMinSkyOcclusion?.Value ?? 0.85f);
             if (context.SkyFogLocked)
                 effectiveSkyT = Mathf.Max(effectiveSkyT, context.SkyOcclusionFloor);
@@ -42,6 +46,7 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             if (maxDensity < minDensity) maxDensity = minDensity;
             context.DistanceFogDensity = Mathf.Lerp(minDensity, maxDensity, distanceT);
 
+            ResolveCameraToCharacterDistance(context);
             ResolveDistanceRange(context, tuning, distanceT);
 
             float minSkybox = Mathf.Clamp01(tuning.SkyboxFogAtMin);
@@ -75,11 +80,13 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             context.MistColor = ResolveMistColor(context, tuning, distanceT);
 
             float blurStartT = Mathf.Clamp01(FogQualityConfigs.CustomSeasonMistBlurStartT?.Value ?? 0.25f);
-            if (FogQualityConfigs.CustomSeasonMistBlurEnabled != null && FogQualityConfigs.CustomSeasonMistBlurEnabled.Value)
+            bool blurEnabled = tuning.EnableMistBlur && FogQualityConfigs.CustomSeasonMistBlurEnabled != null && FogQualityConfigs.CustomSeasonMistBlurEnabled.Value;
+            if (blurEnabled)
             {
                 float blurT = Mathf.Clamp01(Mathf.InverseLerp(blurStartT, 1f, skyT));
+                context.BlurT = blurT;
                 float lowMid = Mathf.Clamp01(FogQualityConfigs.CustomSeasonMistBlurLowFogMidIntensity?.Value ?? 0.1f);
-                float highMid = Mathf.Clamp01(FogQualityConfigs.CustomSeasonMistBlurMidIntensity?.Value ?? 0.4f);
+                float highMid = Mathf.Clamp01(FogQualityConfigs.CustomSeasonMistBlurMidIntensity?.Value ?? 0.1f);
                 float lowFar = Mathf.Clamp01(FogQualityConfigs.CustomSeasonMistBlurLowFogFarIntensity?.Value ?? 0.55f);
                 float highFar = Mathf.Clamp01(FogQualityConfigs.CustomSeasonMistBlurFarIntensity?.Value ?? 0.8f);
                 float maxIntensity = Mathf.Clamp01(FogQualityConfigs.CustomSeasonMistBlurMaxIntensity?.Value ?? 0.7f);
@@ -94,8 +101,9 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             else
             {
                 context.BlurIntensity = 0f;
+                context.BlurT = 0f;
             }
-            context.BlurFocusDistance = ResolveBlurFocusDistance();
+            context.BlurFocusDistance = ResolveBlurFocusDistance(context);
 
             // Keep plan stable (no runtime mode switching) to avoid instant fog jumps.
             context.DenseMistDisablesScattering = false;
@@ -182,8 +190,12 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
 
             float configuredStart = Mathf.Max(0f, FogQualityConfigs.CustomSeasonDistanceFogStartDistance?.Value ?? 18f);
             float clearRadius = Mathf.Max(0f, FogQualityConfigs.CustomSeasonCharacterClearRadius?.Value ?? 10f);
-            // Keep start distance stable (camera-relative). Adding camera-to-character distance made fog orbit/reveal on camera spin.
+
+            // Keep fog clear around the character (camera-zoom aware). Distance fog is camera-relative in Unity,
+            // so compensate by camera-to-character distance to avoid fog moving closer/farther when zooming.
             float start = Mathf.Max(configuredStart, clearRadius);
+            if (context != null && context.HasCameraToCharacterDistance)
+                start = Mathf.Max(start, context.CameraToCharacterDistance + clearRadius);
             context.DistanceFogStart = start;
 
             float endLow = Mathf.Max(start + 10f, tuning.DistanceFogEndAtMin <= 0f ? 220f : tuning.DistanceFogEndAtMin);
@@ -194,31 +206,46 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
                 context.DistanceFogEnd = start + 10f;
         }
 
-        private static float ResolveBlurFocusDistance()
+        private static float ResolveBlurFocusDistance(FogApplyContext context)
         {
-            float fallback = Mathf.Clamp(FogQualityConfigs.CustomSeasonMistBlurFocusDistance?.Value ?? 12f, 0.1f, 100f);
-            float offset = Mathf.Clamp(FogQualityConfigs.CustomSeasonMistBlurFocusOffsetFromCharacter?.Value ?? 6f, 0f, 50f);
-            float cameraToCharacter = GetCameraToCharacterDistance();
-            if (cameraToCharacter <= 0.01f)
-                return fallback;
-            return Mathf.Clamp(cameraToCharacter + offset, 1f, 100f);
+            float fallback = Mathf.Clamp(FogQualityConfigs.CustomSeasonMistBlurFocusDistance?.Value ?? 12f, 0.1f, 200f);
+            float offset = Mathf.Clamp(FogQualityConfigs.CustomSeasonMistBlurFocusOffsetFromCharacter?.Value ?? 0f, 0f, 50f);
+            if (context != null && context.HasCameraToCharacterDistance)
+            {
+                // Focus must track actual camera-to-character distance so the character stays sharp.
+                // Smoothing is handled by FogCameraDistanceSampler; do not force a large floor.
+                return Mathf.Clamp(context.CameraToCharacterDistance + offset, 1f, 200f);
+            }
+            return fallback;
         }
 
-        private static float GetCameraToCharacterDistance()
+        private static void ResolveCameraToCharacterDistance(FogApplyContext context)
         {
+            if (context == null)
+                return;
+            context.CameraToCharacterDistance = 0f;
+            context.HasCameraToCharacterDistance = false;
             try
             {
                 Character character = CharacterManager.Instance != null ? CharacterManager.Instance.GetFirstLocalCharacter() : null;
                 if (character == null || character.CharacterCamera == null || character.CharacterCamera.CameraScript == null)
-                    return 0f;
+                    return;
                 Camera cam = character.CharacterCamera.CameraScript;
-                Vector3 charPos = character.CenterPosition;
-                return Vector3.Distance(cam.transform.position, charPos);
+                float raw;
+                float smoothed = FogCameraDistanceSampler.GetSmoothedDistance(character, cam, out raw);
+                if (smoothed <= 0.01f)
+                    return;
+                context.CameraToCharacterDistance = smoothed;
+                context.HasCameraToCharacterDistance = true;
+#if DEBUG
+                if (Time.realtimeSinceStartup - _lastCamDistLogTime > 5f)
+                {
+                    _lastCamDistLogTime = Time.realtimeSinceStartup;
+                    OutwardGameSettings.LogMessage($"[FogQuality][Cam] raw={raw:0.00} smoothed={smoothed:0.00} focusFloor={(FogQualityConfigs.CustomSeasonMistBlurFocusDistance?.Value ?? 12f):0.0} offset={(FogQualityConfigs.CustomSeasonMistBlurFocusOffsetFromCharacter?.Value ?? 0f):0.0}");
+                }
+#endif
             }
-            catch
-            {
-                return 0f;
-            }
+            catch { }
         }
 
         private static float ResolveNearBodyScatteringDensity(FogApplyContext context, CustomSeasonFogTuning tuning, float distanceT)

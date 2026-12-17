@@ -1,3 +1,5 @@
+using UnityEngine;
+
 namespace OutwardGameSettings.Utility.Seasons.Fog
 {
     /// <summary>
@@ -31,6 +33,8 @@ namespace OutwardGameSettings.Utility.Seasons.Fog
         public int FogColorPaletteIndex { get; set; } = -1;
         public int PreviousFogColorPaletteIndex { get; set; } = -1;
         public float FogColorBlendFrom { get; set; } = 1f;
+        public UnityEngine.Color FogColorFrom { get; set; } = new UnityEngine.Color(0.72f, 0.74f, 0.76f, 0f);
+        public bool HasFogColorFrom { get; set; }
 
         // Sky visibility hysteresis (smooth fog, quick sky hide/reveal near clear extreme).
         public bool SkyVisibleLatched { get; set; }
@@ -52,6 +56,8 @@ namespace OutwardGameSettings.Utility.Seasons.Fog
             FogColorPaletteIndex = -1;
             PreviousFogColorPaletteIndex = -1;
             FogColorBlendFrom = 1f;
+            FogColorFrom = new UnityEngine.Color(0.72f, 0.74f, 0.76f, 0f);
+            HasFogColorFrom = false;
             SkyVisibleLatched = false;
             SkyVisibility01 = 0f;
             LastSkyPolicyUpdateTime = -1f;

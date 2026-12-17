@@ -31,14 +31,23 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
                 return fallback;
 
             int targetIndex = ClampIndex(state.FogColorPaletteIndex, palettes.Count);
-            int prevIndex = ClampIndex(state.PreviousFogColorPaletteIndex, palettes.Count);
             if (targetIndex < 0) targetIndex = 0;
-            if (prevIndex < 0) prevIndex = targetIndex;
 
-            float t = GetTransitionProgress01();
-            Color from = palettes[prevIndex].Color;
+            float t = Mathf.SmoothStep(0f, 1f, GetTransitionProgress01());
             Color to = palettes[targetIndex].Color;
-            Color c = Color.Lerp(from, to, Mathf.SmoothStep(0f, 1f, t));
+            Color from = to;
+            if (state.HasFogColorFrom)
+            {
+                from = state.FogColorFrom;
+            }
+            else
+            {
+                int prevIndex = ClampIndex(state.PreviousFogColorPaletteIndex, palettes.Count);
+                if (prevIndex < 0) prevIndex = targetIndex;
+                from = palettes[prevIndex].Color;
+            }
+
+            Color c = Color.Lerp(from, to, t);
             c.a = fallback.a;
             return c;
         }
@@ -53,14 +62,35 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             {
                 state.PreviousFogColorPaletteIndex = -1;
                 state.FogColorPaletteIndex = -1;
+                state.HasFogColorFrom = false;
                 return;
             }
 
             int current = ClampIndex(state.FogColorPaletteIndex, palettes.Count);
-            state.PreviousFogColorPaletteIndex = current >= 0 ? current : 0;
+            if (current < 0) current = 0;
 
-            int next = PickIndex(palettes.Count, current, random);
-            state.FogColorPaletteIndex = next;
+            // Capture the actual currently displayed color (mid-transition safe) so switching
+            // targets never snaps to the previous target index.
+            Color currentDisplayed = palettes[current].Color;
+            if (state.HasFogColorFrom)
+            {
+                float t = Mathf.SmoothStep(0f, 1f, GetTransitionProgress01());
+                currentDisplayed = Color.Lerp(state.FogColorFrom, palettes[current].Color, t);
+            }
+            else
+            {
+                int prevIndex = ClampIndex(state.PreviousFogColorPaletteIndex, palettes.Count);
+                if (prevIndex >= 0)
+                {
+                    float t = Mathf.SmoothStep(0f, 1f, GetTransitionProgress01());
+                    currentDisplayed = Color.Lerp(palettes[prevIndex].Color, palettes[current].Color, t);
+                }
+            }
+
+            state.FogColorFrom = currentDisplayed;
+            state.HasFogColorFrom = true;
+            state.PreviousFogColorPaletteIndex = current;
+            state.FogColorPaletteIndex = PickIndex(palettes.Count, current, random);
             state.FogColorBlendFrom = 0f;
         }
 
@@ -77,9 +107,18 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             {
                 state.FogColorPaletteIndex = 0; // default
                 state.PreviousFogColorPaletteIndex = 0;
+                state.FogColorFrom = palettes[0].Color;
+                state.HasFogColorFrom = true;
             }
             if (state.PreviousFogColorPaletteIndex < 0 || state.PreviousFogColorPaletteIndex >= palettes.Count)
                 state.PreviousFogColorPaletteIndex = state.FogColorPaletteIndex;
+            if (!state.HasFogColorFrom)
+            {
+                int idx = ClampIndex(state.FogColorPaletteIndex, palettes.Count);
+                if (idx < 0) idx = 0;
+                state.FogColorFrom = palettes[idx].Color;
+                state.HasFogColorFrom = true;
+            }
         }
 
         public static List<FogColorPalette> GetPalettesForCurrentArea()

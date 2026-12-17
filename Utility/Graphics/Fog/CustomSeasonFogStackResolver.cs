@@ -165,6 +165,7 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             };
 
             FogVisualStateResolver.ApplyToContext(context);
+            SeasonVisualTransitionService.UpdateAndBlend(context);
 
             // Resolve near-body layer selection (Hybrid uses configurable mode; Scattering model uses scattering).
             context.NearBodyUsesScattering = context.IsCustomSeason && context.Plan != null && context.Plan.UseTodScattering && context.Plan.NearBodyMode == FogNearBodyMode.Scattering;

@@ -22,6 +22,8 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
 
             if (name == CustomSeasonRegistry.FoggySpirits.Name)
             {
+                tuning.EnableMistBlur = true;
+                tuning.EnableSkyFogLock = true;
                 tuning.DynamicDistanceFogEnabled = FogQualityConfigs.FoggySpiritsDynamicDistanceFogEnabled?.Value ?? true;
                 tuning.DynamicFogMinDensity = SeasonsConfigs.FoggySpiritsFogMinDensity?.Value ?? 0.005f;
                 tuning.DynamicFogMaxDensity = SeasonsConfigs.FoggySpiritsFogMaxDensity?.Value ?? 0.28f;
@@ -54,8 +56,8 @@ namespace OutwardGameSettings.Utility.Graphics.Fog
             else if (name == CustomSeasonRegistry.GreatWar.Name)
             {
                 tuning.DynamicDistanceFogEnabled = false;
-                tuning.DistanceFogDensityAtMin = FogQualityConfigs.GreatWarDistanceFogDensity?.Value ?? 0.0f;
-                tuning.DistanceFogDensityAtMax = FogQualityConfigs.GreatWarDistanceFogDensity?.Value ?? 0.0f;
+                tuning.DistanceFogDensityAtMin = FogQualityConfigs.GreatWarDistanceFogDensity?.Value ?? 0.001f;
+                tuning.DistanceFogDensityAtMax = FogQualityConfigs.GreatWarDistanceFogDensity?.Value ?? 0.001f;
                 tuning.SkyboxFogAtMin = FogQualityConfigs.GreatWarFogSkybox?.Value ?? 0.05f;
                 tuning.SkyboxFogAtMax = FogQualityConfigs.GreatWarFogSkybox?.Value ?? 0.05f;
                 // Great War is intentionally dry/clear.

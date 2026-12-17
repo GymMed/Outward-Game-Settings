@@ -1,4 +1,4 @@
-﻿using OutwardGameSettings.BepInEx.Configs;
+using OutwardGameSettings.BepInEx.Configs;
 using OutwardGameSettings.Utility.Enemies;
 using OutwardGameSettings.Utility.Enemies.Waves;
 using OutwardGameSettings.Utility.Helpers.Generic;
@@ -339,6 +339,35 @@ namespace OutwardGameSettings.Managers
             if (wave < EnemiesWaves.Count)
                 StartCoroutine(EnemiesWaves[wave].StartWave(notifyOnAmbush));
         }
+
+#if DEBUG
+        public void SpawnNextCustomWave(bool notifyOnAmbush, ref int index)
+        {
+            List<EnemiesWave> customWaves = new List<EnemiesWave>();
+            for (int i = 0; i < EnemiesWaves.Count; i++)
+            {
+                EnemiesWave wave = EnemiesWaves[i];
+                if (wave == null) continue;
+                string id = wave.WaveId;
+                if (!string.IsNullOrEmpty(id) && id.StartsWith("Custom_", StringComparison.OrdinalIgnoreCase))
+                    customWaves.Add(wave);
+            }
+
+            if (customWaves.Count == 0)
+            {
+                OutwardGameSettings.LogMessage("EnemyWaveManager@SpawnNextCustomWave no custom SL waves found.");
+                return;
+            }
+
+            if (index < 0 || index >= customWaves.Count)
+                index = 0;
+
+            EnemiesWave selected = customWaves[index];
+            OutwardGameSettings.LogMessage($"EnemyWaveManager@SpawnNextCustomWave spawning custom wave [{index + 1}/{customWaves.Count}] id='{selected?.WaveId}' prefix='{selected?.EnemyNamePrefix}'");
+            StartCoroutine(selected.StartWave(notifyOnAmbush));
+            index = (index + 1) % customWaves.Count;
+        }
+#endif
 
         public void SpawnWanderer(int waveIndex)
         {
